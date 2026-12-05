@@ -45,6 +45,17 @@ dann auf dem Handy `http://<IP-deines-Macs>:8000` öffnen (IP: Systemeinstellung
 - 1–3 Sterne pro Tauchgang, Bestwert wird gespeichert.
 - **Scannen:** Ein weißer Kreis zeigt, wo die Bojen landen. Jeder gelbe Ring füllt sich beim Bemalen mit einer %-Anzeige; bei 100 % ist das Ziel gescannt.
 - **Coins & Werkstatt:** Scans, abgeschossene Roboter und Sterne bringen Coins (bleiben gespeichert, auch nach einem gescheiterten Tauchgang). In der Werkstatt (Titel, Ergebnis- oder Fehlschlag-Bildschirm, Taste W) gibt es 6 Upgrades: Sonar-Reichweite, Bojen-Lager, Batterie, Rumpf, Sonar-Kanone, Triebwerke. Kosten und Stärke stehen in `config.js` unter `upgrades`.
+- **Bosse:** Nach dem letzten Scan kommt der Boss des Tauchgangs (Bojen werden aufgefüllt, die Batterie hält):
+  - **Drill Queen** (200 m): abschießen; wenn eine rote Bahn aufleuchtet, zur Seite ausweichen.
+  - **The Harvester** (1.000 m): Bojen auf die leuchtende Luke werfen („HIT HERE“).
+  - **Deep Rig** (3.000 m): erst beide Geschütz-Pods abschießen, dann Bojen auf den Kern.
+- **Immer schwerer:** Jeder Tauchgang und jede weitere Bahn macht die Roboter schneller; ab einer Stufe brauchen Drohnen 2 Treffer. Nach Tauchgang 3 startet „Survey 2“, wieder härter. Werte in `config.js` (`threatPerPass`, `threatPerSurvey`, `bosses`).
+- **Power-ups:** Abgeschossene Roboter lassen manchmal ein leuchtendes Power-up fallen (die Geschütz-Pods des Deep Rig immer). Durchfliegen zum Einsammeln; oben rechts läuft die Zeit ab:
+  - **Triple shot** (orange, „3“): drei Schüsse im Fächer
+  - **Bubble shield** (blau, „S“): fängt den nächsten Treffer ab
+  - **Mega sonar** (lila, „M“): Bojen scannen einen größeren Kreis
+- **Kette:** Schnelle Treffer hintereinander geben ×2 bis ×4 Punkte (gelber Balken = Restzeit); Roboter-Coins werden mit der Kette multipliziert.
+- **Challenges:** Jeder Tauchgang hat 3 freiwillige Aufgaben mit Bonus-Coins (z. B. „Stop 8 robots“, „Lose no hull“, „Finish within 3 passes“). Sie stehen im Briefing, in der Pause und im Ergebnis; jede zahlt einmal pro Survey. Werte in `config.js` unter `challenges`.
 - Testhilfe: `?coins=500` in der Adresse gibt Coins zum Ausprobieren.
 
 ## Anpassen

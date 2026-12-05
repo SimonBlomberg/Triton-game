@@ -139,3 +139,23 @@
   tool: "references/nautum-logo.png (marked use in references/notes.md), converted from the .ico"
   date: 2026-12-05
   ships: true
+- path: assets/models/bossqueen.glb
+  origin: code
+  tool: "Blender 5.3 headless, tools/blender/build_assets.py"
+  model: claude-opus-5-5
+  date: 2026-12-05
+- path: assets/models/bossharvester.glb
+  origin: code
+  tool: "Blender 5.3 headless, tools/blender/build_assets.py"
+  model: claude-opus-5-5
+  date: 2026-12-05
+- path: assets/models/bossrig.glb
+  origin: code
+  tool: "Blender 5.3 headless, tools/blender/build_assets.py"
+  model: claude-opus-5-5
+  date: 2026-12-05
+- path: assets/models/bosspod.glb
+  origin: code
+  tool: "Blender 5.3 headless, tools/blender/build_assets.py"
+  model: claude-opus-5-5
+  date: 2026-12-05

@@ -56,6 +56,27 @@ window.CONFIG = {
   bubbleSpeed: { value: 11, min: 2, max: 30, step: 0.5 },      // m/s
   sentinelRange: { value: 45, min: 10, max: 90, step: 1 },     // fires when Triton is this close, m
 
+  // ---- Getting harder ----------------------------------------------------------------------
+  // threat = the dive's threat + threatPerPass for every pass after the first + threatPerSurvey per
+  // survey already finished. Robot speed and homing × threat, sentinel reload ÷ threat,
+  // bubble speed × √threat, boss health × threat; at armorAt drones take 2 shots and mines one more.
+  threatPerPass: { value: 0.12, min: 0, max: 0.5, step: 0.01 },
+  threatPerSurvey: { value: 0.4, min: 0, max: 1.5, step: 0.05 },
+  armorAt: { value: 1.5, min: 1, max: 4, step: 0.05 },
+
+  // ---- Bosses: one at the end of each dive, after the last scan ------------------------------
+  bossCoins: { value: 30, min: 0, max: 300, step: 5 },        // × the dive number
+  bossHitRadius: { value: 3, min: 1, max: 6, step: 0.1 },      // a beacon this close to a floor boss's weak spot hurts it, m
+  // Not sliders. hp is scaled by threat. dist: how far ahead it keeps, m. Every timer is in seconds and ÷ threat.
+  bosses: {
+    queen: { name: 'Drill Queen', tip: 'shoot it, dodge its charge', hp: 28, score: 800, scale: 1.1,
+      dist: 30, weave: 0.6, summonEvery: 5, chargeEvery: 7, aimTime: 1.3, dashSpeed: 34 },
+    harvester: { name: 'The Harvester', tip: 'beacons on its glowing hatch', hp: 16, score: 1000, scale: 0.9,
+      dist: 60, speed: 4, side: 3, volleyEvery: 3, mineEvery: 4.5 },
+    rig: { name: 'Deep Rig', tip: 'shoot both pods, then beacon the core', hp: 16, podHp: 10, score: 1400, scale: 1.0,
+      dist: 30, weave: 0.45, fireEvery: 1.4, speed: 4, summonEvery: 6, volleyEvery: 3.2 },
+  },
+
   // ---- Protected life ---------------------------------------------------------------------
   mantaSpeed: { value: 3.2, min: 0.5, max: 10, step: 0.1 },    // m/s across the strip
   mantaHeight: { value: 2.5, min: 0.5, max: 6, step: 0.1 },    // above the floor, m
@@ -80,6 +101,15 @@ window.CONFIG = {
   coinScan: { value: 10, min: 0, max: 100, step: 1 },          // per target scanned
   coinRobot: { value: 2, min: 0, max: 50, step: 1 },           // per robot stopped
   coinStar: { value: 15, min: 0, max: 200, step: 5 },          // per star at the end of a dive
+  // robot coins are multiplied by the chain (×1 to chainMax)
+
+  // ---- Power-ups (dropped by stopped robots; fly through to collect) -----------------------
+  powerChance: { value: 0.2, min: 0, max: 1, step: 0.05 },     // chance a stopped robot drops one
+  powerTime: { value: 9, min: 2, max: 30, step: 1 },           // seconds triple shot and mega sonar last
+  shieldTime: { value: 15, min: 2, max: 60, step: 1 },         // seconds the bubble shield waits for a hit
+  powerLife: { value: 12, min: 2, max: 40, step: 1 },          // seconds one floats before it fades
+  powerSpread: { value: 0.12, min: 0, max: 0.5, step: 0.01 },  // sideways fan of the triple shot (per forward)
+  powerSonarScale: { value: 1.6, min: 1, max: 3, step: 0.1 },  // mega sonar: scan circle × this
 
   // ---- Workshop upgrades (not sliders). Each level adds `per` to `stat`; costs[i] buys level i+1.
   // stat: scanRadius, beacons (start and bay size), battery (s per dive), hullMax, fireInterval, steerSpeed
@@ -98,17 +128,29 @@ window.CONFIG = {
       stat: 'steerSpeed', per: 2.5, max: 3, costs: [25, 60, 110] },
   ],
 
+  // ---- Challenges: three optional goals per dive (not sliders). n[i] is the number for dive i,
+  // + grow per finished survey; coins grow by half per survey. Each is paid once per survey and dive.
+  challenges: {
+    kills: { text: 'Stop {n} robots', n: [8, 12, 15], grow: 4, coins: 40 },
+    chain: { text: 'Reach a ×4 chain', coins: 40 },
+    power: { text: 'Grab {n} power-ups', n: [2, 2, 3], grow: 1, coins: 40 },
+    clean: { text: 'No coral or manta hits', coins: 40 },
+    nohit: { text: 'Lose no hull', coins: 60 },
+    quick: { text: 'Finish within {n} passes', n: [2, 3, 3], grow: 0, coins: 60 },
+  },
+
   // ---- The three dives (counts and numbers per dive; not sliders) -------------------------
   dives: [
-    { name: 'Shelf Edge', depth: 200, battery: 150, vents: 3, nodules: 2, wrecks: 1, coral: 7, mantas: 2, rocks: 14,
+    { name: 'Shelf Edge', threat: 1.0, boss: 'queen', challenges: ['kills', 'clean', 'chain'], depth: 200, battery: 150, vents: 3, nodules: 2, wrecks: 1, coral: 7, mantas: 2, rocks: 14,
       current: 0, drones: [1, 3, 4], mines: [0, 2, 3], crawlers: [0, 1, 1], sentinels: [0, 0, 0],
       crates: 2, batteries: 1, patches: 0, crawlerHp: 1, water: ['#2f7fae', '#0d3a63'], light: 1.0, rays: true, floor: '#b8a47f' },
-    { name: 'Nodule Plain', depth: 1000, battery: 170, vents: 3, nodules: 3, wrecks: 2, coral: 10, mantas: 2, rocks: 18,
+    { name: 'Nodule Plain', threat: 1.2, boss: 'harvester', challenges: ['power', 'quick', 'nohit'], depth: 1000, battery: 170, vents: 3, nodules: 3, wrecks: 2, coral: 10, mantas: 2, rocks: 18,
       current: 2.2, drones: [2, 4, 5], mines: [2, 3, 4], crawlers: [1, 2, 2], sentinels: [0, 1, 1],
       crates: 2, batteries: 1, patches: 1, crawlerHp: 1, water: ['#164f7e', '#06203e'], light: 0.7, rays: false, floor: '#7f7669' },
-    { name: 'Hadal Vents', depth: 3000, battery: 190, vents: 5, nodules: 3, wrecks: 2, coral: 12, mantas: 3, rocks: 20,
+    { name: 'Hadal Vents', threat: 1.45, boss: 'rig', challenges: ['kills', 'chain', 'nohit'], depth: 3000, battery: 190, vents: 5, nodules: 3, wrecks: 2, coral: 12, mantas: 3, rocks: 20,
       current: 3.2, drones: [3, 5, 6], mines: [2, 4, 5], crawlers: [1, 2, 3], sentinels: [1, 2, 2],
       crates: 3, batteries: 1, patches: 1, crawlerHp: 2, water: ['#0a2a4c', '#010811'], light: 0.45, rays: false, floor: '#4b4752' },
   ],
-  // drones/mines/crawlers/sentinels: how many appear in pass 1, pass 2 and pass 3+.
+  // drones/mines/crawlers/sentinels: how many appear in pass 1, pass 2 and pass 3+ (+1 each per finished survey).
+  // threat: how hard its robots start (see threatPerPass); boss: a key of bosses.
 };

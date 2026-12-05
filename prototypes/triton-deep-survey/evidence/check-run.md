@@ -33,3 +33,25 @@ Feedback: when a target counts as scanned felt random; wants upgrades bought wit
 - Workshop: 6 upgrades with 2–4 levels each, values and costs in `config.js` `upgrades`. Reached from the title, results and fail screens (button or W). Tap or ↑↓ + Enter to buy. `14-workshop.jpg`, `13-results-coins.jpg`, `15-title-buttons.jpg`
 - Briefing: goal + an animated filling ring, controls only on dive 1, enemies only when new. `11-briefing-short.jpg`
 - Checked at 375×812: title tap → briefing → play; autopilot finished dive 1 (6/6, 3 stars, +113 coins); workshop buy, refused buy, keyboard select, continue → dive 2 briefing (sentinel + current only); battery fail → fail screen with retry/workshop. No console errors.
+
+## 2026-12-05: harder over time, three bosses
+
+Feedback: enemies should get progressively harder; add different bosses.
+
+- Threat: dive 1.0 / 1.2 / 1.45, +0.12 per pass, +0.4 per finished survey. Robot speed and homing × threat, sentinel reload ÷ threat, bubbles × √threat; from 1.5 drones take 2 shots (drawn bigger) and mines one more. Each later survey adds one robot of each kind per pass.
+- After the last scan the dive's boss arrives (beacons refilled, battery paused); the dive ends when it goes down (+800–1400 score, +30 × dive coins).
+  - Drill Queen (dive 1): flies ahead, launches drone pairs, charges down a red-marked lane, then swims back over Triton. Gun only. `16-boss-queen-charge.jpg`
+  - The Harvester (dive 2): sea-floor miner, fires bubble fans and lays mines; Triton catches up with it, beacons on its hatch ("HIT HERE") hurt it, then it digs ahead again. `17-boss-harvester.jpg`
+  - Deep Rig (dive 3): two gun pods to shoot off, then the core sinks to the floor and must be beaconed while drones come. `18-boss-rig-pods.jpg`, `19-boss-rig-core.jpg`
+- After dive 3: "SURVEY 2 · HARDER" restarts at dive 1 with higher threat, score and upgrades kept. `20-survey2-briefing.jpg`
+- Autopilot runs at 375×812: dive 1 + Queen (hull 2), dive 2 + Harvester (hull 3), dive 3 + Rig (hull 1), survey 2 briefing at threat 1.40. Fixed on the way: the Queen hit Triton on her way back (now swims over it); the Harvester could be met with 3 beacons (now refilled). No console errors.
+
+## 2026-12-05: power-ups, chain coins, challenges
+
+Feedback: "think what could give it more depth and make it more fun and implement it".
+
+- Power-ups: a stopped robot drops one 20 % of the time (a Rig gun pod always): triple shot (fan of 3 shots, 9 s), bubble shield (blocks the next hit, waits 15 s), mega sonar (scan circle ×1.6, 9 s). They float at Triton's height with a name label, blink before fading (12 s); running ones show a timer under the coin pill. `22-powerups.jpg`, `25-shield-popped.jpg`
+- Chain: the existing ×2–×4 multiplier gets a run-out bar and now multiplies robot coins (scan coins stay flat: with both, dive 1 paid 353 coins, too fast for the workshop).
+- Challenges: 3 per dive from `config.js` `challenges`, shown in the briefing, pause and results; counting ones pay the moment they are met (toast), the rest at the end of the dive; stored per survey and dive in the wallet, so each pays once per survey. `21-briefing-challenges.jpg`, `23-results-challenges.jpg`, `24-challenge-toast.jpg`
+- Autopilot at 375×812: dive 1 won (kills + chain done, clean missed), dive 2 won (all three missed: the autopilot ignores power-ups), dive 3 reached the Rig and failed on hull (the autopilot does not dodge; earlier it won with hull 1). Shield check: hull stayed 3 after "Shield popped". No console errors.
+- Not checked: hand play, whether the power-up detour feels worth it, challenge balance.

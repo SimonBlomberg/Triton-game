@@ -191,7 +191,8 @@ world3.background = bgTex;
 world3.fog = new THREE.Fog(0x0d3a63, 30, 150);
 
 const MODELS = ['triton', 'rock', 'vent', 'coral', 'nodule', 'drilldrone', 'minebuoy', 'crawler',
-  'sentinel', 'manta', 'wreck', 'beacon', 'crate', 'battery', 'hullpatch'];
+  'sentinel', 'manta', 'wreck', 'beacon', 'crate', 'battery', 'hullpatch',
+  'bossqueen', 'bossharvester', 'bossrig', 'bosspod'];
 const tpl = {};
 function make(name, s = 1) { const o = tpl[name].clone(true); o.scale.setScalar(s); return o; }
 
@@ -201,6 +202,7 @@ const G = {
   thinRing: new THREE.RingGeometry(0.94, 1, 40).rotateX(-Math.PI / 2),
   shot: new THREE.CylinderGeometry(0.09, 0.09, 1.4, 5).rotateX(Math.PI / 2),
   bubble: new THREE.IcosahedronGeometry(0.5, 0),
+  power: new THREE.OctahedronGeometry(0.75, 0),
   blob: new THREE.CircleGeometry(1, 18).rotateX(-Math.PI / 2),
   tether: new THREE.CylinderGeometry(0.035, 0.035, 1, 4).translate(0, 0.5, 0),
   flagPole: new THREE.CylinderGeometry(0.06, 0.06, 3, 5).translate(0, 1.5, 0),
@@ -289,7 +291,7 @@ for (let i = 0; i < 6; i++) {
 // ---- The dive: floor, targets, life, robots ---------------------------------------------
 let dive = null;          // the built dive: group, floor painting, coverage grid
 let targets = [], corals = [], mantas = [], enemies = [], falling = [], landed = [], shots = [],
-  bubbles = [], pickups = [], rings = [], pops = [], plan = [];
+  bubbles = [], pickups = [], powers = [], rings = [], pops = [], plan = [];
 let triton, tritonBlob;
 const PX = 6, CELL = 0.5;  // floor texture pixels per metre, coverage cell size in metres
 
@@ -345,7 +347,7 @@ function buildDive(i) {
 
   // Targets: the scan tasks. The first one sits alone, straight ahead.
   targets = []; corals = []; mantas = []; enemies = []; falling = []; landed = []; shots = [];
-  bubbles = []; pickups = []; pops = []; plan = [];
+  bubbles = []; pickups = []; powers = []; pops = []; plan = [];
   const spots = [];
   const free = (x, z, d) => spots.every(s => Math.hypot(s.x - x, s.z - z) > d + s.r);
   function spot(r, zMin, zMax, sep = 4, xm = HALF - r * 0.4) {
@@ -497,6 +499,7 @@ function spawnRobot(kind, x, z, extra = {}) {
     e.tether = new THREE.Mesh(G.tether, M.tether); dive.group.add(e.tether);
   }
   if (kind === 'crawler') e.hp = dive.D.crawlerHp;
+  if (threat() >= tune.armorAt) { if (kind === 'drone') { e.hp = 2; e.armored = true; } if (kind === 'mine') e.hp++; }
   o.position.set(x, e.y, z); dive.group.add(o); enemies.push(e);
   events.push({ type: 'spawn', kind });
   return e;
@@ -512,9 +515,273 @@ function killRobot(e, how) {
   sfx.kill(); state.kills++;
   const pts = { drone: tune.scoreDrone, mine: tune.scoreMine, crawler: tune.scoreCrawler, sentinel: tune.scoreSentinel }[e.kind];
   award(pts, e.x, e.y + 1.5, e.z, R.name);
-  earn(tune.coinRobot, e.x, e.y + 3.2, e.z);
+  earn(tune.coinRobot * state.mult, e.x, e.y + 3.2, e.z); // a chain multiplies coins too
+  if (rng() < tune.powerChance) dropPower(e.x, e.z);
   if (e.kind === 'crawler' && e.target) { e.target.dirty = true; }
   events.push({ type: 'kill', kind: e.kind, how });
+}
+
+// ---- Power-ups: a stopped robot may leave one floating at Triton's height; fly through it ----
+const POWER = {
+  triple: { name: 'Triple shot', what: 'Three shots at once', color: 0xff9a3a, css: '#ff9a3a', letter: '3' },
+  shield: { name: 'Bubble shield', what: 'Blocks the next hit', color: 0x7fb2ff, css: '#7fb2ff', letter: 'S' },
+  sonar: { name: 'Mega sonar', what: 'Beacons scan a bigger circle', color: 0xd07fff, css: '#d07fff', letter: 'M' },
+};
+function dropPower(x, z, kind) {
+  const keys = Object.keys(POWER);
+  kind = kind || keys[Math.floor(rng() * keys.length)];
+  const P = POWER[kind], grp = new THREE.Group();
+  const core = new THREE.Mesh(G.power, new THREE.MeshStandardMaterial({ color: P.color, emissive: P.color, emissiveIntensity: 0.8, flatShading: true }));
+  const halo = new THREE.Mesh(G.thinRing, new THREE.MeshBasicMaterial({ color: P.color, transparent: true, opacity: 0.8, side: THREE.DoubleSide, fog: false }));
+  halo.scale.setScalar(1.4); halo.rotation.x = Math.PI / 2; grp.add(core, halo);
+  const x2 = Math.max(-dive.HALF + 1, Math.min(dive.HALF - 1, x));
+  grp.position.set(x2, tune.cruiseHeight, z); dive.group.add(grp);
+  powers.push({ kind, obj: grp, core, halo, x: x2, z, t: 0, life: tune.powerLife });
+  events.push({ type: 'power-drop', kind });
+}
+function updatePowers(dt) {
+  const h = tune.cruiseHeight;
+  for (const k in state.pw) if (state.pw[k] > 0) state.pw[k] -= dt;
+  for (const p of powers) {
+    p.t += dt; p.life -= dt;
+    p.obj.position.y = h + Math.sin(p.t * 3) * 0.3; p.core.rotation.y += dt * 3; p.halo.rotation.z += dt * 2;
+    p.obj.visible = p.life > 2 || Math.sin(p.t * 20) > 0; // blinks before it fades
+    if (Math.hypot(p.x - state.x, p.z - state.z) < tune.pickupRadius + 0.6) {
+      p.dead = true; const P = POWER[p.kind];
+      state.pw[p.kind] = p.kind === 'shield' ? tune.shieldTime : tune.powerTime; state.powers++;
+      burst(p.x, h, p.z, 40, P.color, 7); tone(520, 0.08, 'triangle', 0.1, 400); tone(780, 0.12, 'triangle', 0.1, 400, 0.08);
+      pops.push({ x: p.x, y: h + 1.8, z: p.z, text: P.name + '!', sub: P.what, color: P.css, t: 0 });
+      events.push({ type: 'power', kind: p.kind });
+    } else if (p.life <= 0 || p.z > state.z + 20) p.dead = true;
+    if (p.dead) dive.group.remove(p.obj);
+  }
+  powers = powers.filter(p => !p.dead);
+}
+const scanR = () => stat.scanRadius * (state.pw.sonar > 0 ? tune.powerSonarScale : 1);
+
+// ---- Challenges: three optional goals per dive, each paid once per survey ----------------------
+function makeChallenges() {
+  const D = dive.D, s = state.survey;
+  return (D.challenges || []).map(id => {
+    const C = CONFIG.challenges[id], n = C.n ? C.n[state.dive] + (C.grow || 0) * s : 0;
+    const key = `s${s}d${state.dive}:${id}`;
+    return { id, n, key, text: C.text.replace('{n}', n), coins: Math.round(C.coins * (1 + 0.5 * s)), done: !!wallet.ch[key], fresh: false };
+  });
+}
+// How a challenge stands now: v/n progress, and whether it is already won or lost
+function chState(c) {
+  const st = state;
+  switch (c.id) {
+    case 'kills': return { v: st.kills, n: c.n, ok: st.kills >= c.n };
+    case 'chain': return { v: st.maxMult, n: tune.chainMax, ok: st.maxMult >= tune.chainMax };
+    case 'power': return { v: st.powers, n: c.n, ok: st.powers >= c.n };
+    case 'clean': return { lost: st.habitatHits > 0, end: true };
+    case 'nohit': return { lost: st.hullLost > 0, end: true };
+    case 'quick': return { v: st.pass, n: c.n, lost: st.pass > c.n, end: true };
+  }
+  return {};
+}
+function finishChallenge(c) {
+  c.done = c.fresh = true; wallet.ch[c.key] = 1; earn(c.coins); saveWallet();
+  state.chToast = 2.6; state.chToastText = c.text; state.chToastCoins = c.coins;
+  tone(660, 0.1, 'triangle', 0.12, 0); tone(990, 0.18, 'triangle', 0.12, 0, 0.1);
+  events.push({ type: 'challenge', id: c.id });
+}
+// During the dive: the counting ones pay the moment they are reached; the rest at the end
+function checkChallenges(atEnd) {
+  for (const c of state.ch) {
+    if (c.done) continue;
+    const s = chState(c);
+    if (s.ok || (atEnd && s.end && !s.lost)) finishChallenge(c);
+  }
+}
+function challengeRow(c, x, y, w, size = 19) {
+  const s = chState(c); if (scene === 'results' && !c.done) s.lost = true; // missed by the end
+  const col = c.done ? TEAL : s.lost ? '#ff8a7a' : '#e9f1f7';
+  ctx.lineWidth = 3; ctx.strokeStyle = col; roundRect(x, y - 12, 24, 24, 6, null, col); ctx.lineWidth = 3;
+  if (c.done) { ctx.beginPath(); ctx.moveTo(x + 5, y); ctx.lineTo(x + 10, y + 6); ctx.lineTo(x + 20, y - 6); ctx.stroke(); }
+  else if (s.lost) { ctx.beginPath(); ctx.moveTo(x + 6, y - 6); ctx.lineTo(x + 18, y + 6); ctx.moveTo(x + 18, y - 6); ctx.lineTo(x + 6, y + 6); ctx.stroke(); }
+  let t = c.text; if (!c.done && s.n && !s.lost && s.v !== undefined && c.id !== 'quick' && c.id !== 'chain') t += `  ${Math.min(s.v, s.n)}/${s.n}`;
+  text(t, x + 38, y + 1, size, col, 'left', '700');
+  coinIcon(x + w - 54, y, 10); text(String(c.coins), x + w - 40, y + 1, size, c.done ? TEAL : GOLD, 'left', '800');
+}
+
+// ---- Getting harder: one threat number drives robot speed, reload, armour and boss health ----
+function threat() {
+  const D = dive ? dive.D : CONFIG.dives[0];
+  return D.threat + Math.max(0, state.pass - 1) * tune.threatPerPass + state.survey * tune.threatPerSurvey;
+}
+// A bubble aimed where Triton will be (sentinels and bosses)
+function fireBubble(sx, sy, sz, ox = 0) {
+  const h = tune.cruiseHeight, sp = tune.bubbleSpeed * Math.sqrt(threat());
+  const tt = Math.hypot(state.x - sx, h - sy, state.z - sz) / sp;
+  const tx = state.x + ox, ty = h, tz = state.z - tune.cruiseSpeed * tt;
+  const L = Math.hypot(tx - sx, ty - sy, tz - sz);
+  const o = new THREE.Mesh(G.bubble, M.bubble); o.position.set(sx, sy, sz); dive.group.add(o);
+  bubbles.push({ obj: o, x: sx, y: sy, z: sz, vx: (tx - sx) / L * sp, vy: (ty - sy) / L * sp, vz: (tz - sz) / L * sp, life: 6 });
+  burst(sx, sy, sz, 8, 0xff8a6a, 3); tone(300, 0.12, 'sine', 0.06, 200);
+}
+
+// ---- Bosses: after the last scan the dive's boss arrives; the dive ends when it goes down ----
+function startBoss() {
+  const key = dive.D.boss, B = CONFIG.bosses[key], th = threat();
+  const obj = make('boss' + key, B.scale); dive.group.add(obj);
+  const b = { kind: key, B, obj, x: 0, y: key === 'harvester' ? 0 : tune.cruiseHeight, z: state.z - 80,
+    d: key === 'harvester' ? B.dist : B.dist + 40, t: 0, hitT: 0, cd1: 2.5, cd2: B.chargeEvery || B.mineEvery || 3,
+    phase: 1, charge: null, pods: [], hp: Math.round(B.hp * th) };
+  b.hpMax = b.hp;
+  if (key === 'rig') {
+    for (const side of [-1, 1]) {
+      const o = make('bosspod', B.scale); dive.group.add(o);
+      b.pods.push({ side, obj: o, hp: Math.round(B.podHp * th), cd: 1 + (side + 1) * 0.7, hitT: 0 });
+    }
+    b.podMax = b.pods.reduce((a, p) => a + p.hp, 0);
+  }
+  for (const e of enemies) if (ROBOT[e.kind].air) { burst(e.x, e.y, e.z, 20, 0xffb030, 6); removeRobot(e); }
+  enemies = enemies.filter(e => !e.dead); plan = [];
+  state.boss = b; state.banner = 2.8; state.bannerText = `BOSS: ${B.name}!`;
+  if (state.beacons < stat.beaconStart) { // a resupply for the fight
+    state.beacons = stat.beaconStart;
+    pops.push({ x: state.x, y: tune.cruiseHeight + 2, z: state.z - 4, text: 'Beacons refilled', sub: '', color: '#bff7ff', t: 0 });
+  }
+  boom(0.5, 300); sfx.jam(); events.push({ type: 'boss', kind: key });
+}
+// Floor bosses are hurt by beacons on their weak spot; this is where it is
+function bossWeakSpot(b) {
+  if (b.kind === 'harvester') return { x: b.x, z: b.z - 0.9 * b.B.scale };
+  if (b.kind === 'rig' && b.phase === 2) return { x: b.x, z: b.z };
+  return null;
+}
+function bossHit(n = 1) {
+  const b = state.boss; b.hp -= n; b.hitT = 0.12; tone(180, 0.08, 'square', 0.12, -60);
+  if (b.hp <= 0) bossDown();
+}
+function bossDown() {
+  const b = state.boss, B = b.B;
+  for (let k = 0; k < 5; k++) burst(b.x + rr(-3, 3), b.y + rr(0, 3), b.z + rr(-3, 3), 50, k % 2 ? 0xffb030 : 0xff3a20, 12, 2);
+  boom(0.7, 600); sfx.kill(); state.kills++;
+  award(B.score, b.x, b.y + 3, b.z, `${B.name} destroyed`);
+  earn(tune.bossCoins * (state.dive + 1), b.x, b.y + 6, b.z);
+  dive.group.remove(b.obj); for (const p of b.pods) dive.group.remove(p.obj);
+  for (const e of enemies) if (ROBOT[e.kind].air) removeRobot(e);
+  enemies = enemies.filter(e => !e.dead);
+  state.boss = null; state.bossDone = true; state.shake = 0.6;
+  state.winT = 2.6; state.banner = 2.6; state.bannerText = `${B.name} destroyed!`;
+  events.push({ type: 'boss-down', kind: b.kind });
+}
+// A floor boss crawls slower than Triton flies, so Triton catches up and passes over it;
+// once it is behind, it digs ahead again
+function bossApproach(b, dt) {
+  const HALF = dive.HALF;
+  b.d -= (tune.cruiseSpeed - b.B.speed) * dt;
+  if (b.d < -10) {
+    burst(b.x, 1, b.z, 40, 0x9a8a70, 7, 2); b.d = b.B.dist; b.x = rr(-HALF + 4, HALF - 4);
+    pops.push({ x: b.x, y: 4, z: state.z - b.d, text: 'It digs ahead!', sub: '', color: '#ffb0a0', t: 0 });
+  }
+  const tx = Math.sin(b.t * 0.5) * (HALF - 4);
+  b.x += Math.sign(tx - b.x) * Math.min(Math.abs(tx - b.x), (b.B.side || 3) * dt);
+}
+function updateBoss(dt) {
+  const b = state.boss, B = b.B, h = tune.cruiseHeight, th = threat(), HALF = dive.HALF;
+  b.t += dt; if (b.hitT > 0) b.hitT -= dt;
+  if (b.kind === 'queen') {
+    const c = b.charge;
+    if (!c) {
+      b.d += (B.dist - b.d) * Math.min(1, 1.5 * dt);
+      b.x += (Math.sin(b.t * B.weave) * (HALF - 3) - b.x) * Math.min(1, 2 * dt);
+      if ((b.cd1 -= dt) <= 0) { b.cd1 = B.summonEvery / th; for (const s of [-1, 1]) spawnRobot('drone', b.x + s * 2.6, b.z + 3); }
+      if ((b.cd2 -= dt) <= 0) { b.charge = { phase: 'aim', t: B.aimTime, x: state.x }; tone(520, 0.5, 'sawtooth', 0.08, 300); }
+    } else if (c.phase === 'aim') {
+      b.x += (c.x - b.x) * Math.min(1, 6 * dt);
+      if ((c.t -= dt) <= 0) { c.phase = 'dash'; boom(0.3, 900); }
+    } else if (c.phase === 'dash') {
+      b.d -= B.dashSpeed * th * dt; if (b.d < -14) c.phase = 'back';
+    } else { b.d += 22 * dt; if (b.d >= B.dist) { b.charge = null; b.cd2 = B.chargeEvery / th; } }
+    b.lift = (b.lift || 0) + ((c && c.phase === 'back' ? 6 : 0) - (b.lift || 0)) * Math.min(1, 5 * dt);
+    b.y = h + Math.sin(b.t * 1.7) * 0.4 + b.lift; // swims back up and over Triton
+    b.obj.rotation.set(0, 0, Math.sin(b.t * 1.2) * 0.12);
+  } else if (b.kind === 'harvester') {
+    bossApproach(b, dt); b.y = 0;
+    if (b.d > 12 && (b.cd1 -= dt) <= 0) { b.cd1 = B.volleyEvery / th; for (const o of [-3, 0, 3]) fireBubble(b.x, 3.5, b.z, o); }
+    if ((b.cd2 -= dt) <= 0) { b.cd2 = B.mineEvery / th; spawnRobot('mine', Math.max(-HALF, Math.min(HALF, state.x + rr(-4, 4))), state.z - tune.spawnAhead * 0.8); }
+    b.obj.position.y = Math.abs(Math.sin(b.t * 8)) * 0.08;
+  } else if (b.kind === 'rig') {
+    if (b.phase === 1) {
+      b.d += (B.dist - b.d) * Math.min(1, 1.5 * dt);
+      b.x += (Math.sin(b.t * B.weave) * (HALF - 6) - b.x) * Math.min(1, 2 * dt);
+      b.y = h + Math.sin(b.t * 1.3) * 0.3;
+      for (const p of b.pods) if (!p.dead && (p.cd -= dt) <= 0) { p.cd = B.fireEvery * 2 / th; fireBubble(b.x + p.side * 4.3 * B.scale, b.y, b.z + 1.5); }
+      if (b.pods.every(p => p.dead)) {
+        b.phase = 2; b.d = B.dist + 20; state.banner = 2.4; state.bannerText = 'Core exposed: drop beacons on it!';
+        boom(0.5, 400); events.push({ type: 'boss-phase', phase: 2 });
+      }
+    } else {
+      bossApproach(b, dt); b.y += (0.8 - b.y) * Math.min(1, 2 * dt);
+      if (b.d > 12 && (b.cd1 -= dt) <= 0) { b.cd1 = B.volleyEvery / th; for (const o of [-4, 0, 4]) fireBubble(b.x, 3, b.z, o); }
+      if ((b.cd2 -= dt) <= 0) { b.cd2 = B.summonEvery / th; for (const s of [-1, 1]) spawnRobot('drone', Math.max(-HALF, Math.min(HALF, state.x + s * 5)), state.z - 60); }
+    }
+    b.obj.rotation.y += dt * 0.4;
+  }
+  b.z = state.z - b.d;
+  if (b.kind !== 'harvester') b.obj.position.set(b.x, b.y, b.z); else b.obj.position.set(b.x, b.obj.position.y, b.z);
+  b.obj.scale.setScalar(B.scale * (b.hitT > 0 ? 1.06 : 1));
+  for (const p of b.pods) {
+    if (p.dead) continue; if (p.hitT > 0) p.hitT -= dt;
+    p.obj.position.set(b.x + p.side * 4.3 * B.scale, b.y, b.z);
+    p.obj.scale.setScalar(B.scale * (p.hitT > 0 ? 1.12 : 1));
+  }
+  // bumping into a flying boss hurts
+  if (b.y > 3 && b.y < h + 3 && Math.abs(b.x - state.x) < 2.4 && Math.abs(b.z - state.z) < 4) hurt(state.x, h, state.z);
+}
+// The sonar gun against a boss: true when the shot is used up
+function bossShot(s) {
+  const b = state.boss; if (!b) return false;
+  if (b.kind === 'queen' && Math.abs(s.x - b.x) < 2.4 && Math.abs(s.z - b.z) < 3.5) {
+    burst(s.x, s.y, s.z, 6, 0x9ff7ff, 4); bossHit(); return true;
+  }
+  if (b.kind === 'rig' && b.phase === 1 && Math.abs(s.z - b.z) < 2) {
+    for (const p of b.pods) {
+      if (p.dead || Math.abs(s.x - (b.x + p.side * 4.3 * b.B.scale)) > 1.5) continue;
+      p.hp--; p.hitT = 0.12; burst(s.x, s.y, s.z, 6, 0x9ff7ff, 4); tone(180, 0.08, 'square', 0.12, -60);
+      if (p.hp <= 0) { p.dead = true; dive.group.remove(p.obj); burst(s.x, s.y, s.z, 50, 0xffb030, 10, 1); boom(0.45, 700); dropPower(s.x, s.z + 10); }
+      return true;
+    }
+    if (Math.abs(s.x - b.x) < 2) { burst(s.x, s.y, s.z, 4, 0xffffff, 3); return true; } // the shielded core
+  }
+  return false;
+}
+function drawBossHud() {
+  const b = state.boss;
+  if (!b) return;
+  const B = b.B, wk = bossWeakSpot(b);
+  // the weak spot on the floor: a red target to aim the landing circle at
+  if (wk) {
+    const r = tune.bossHitRadius, c = project(wk.x, 0.4, wk.z);
+    if (c.vis && c.y > 180 && c.y < H) {
+      const rx = Math.abs(project(wk.x + r, 0.4, wk.z).x - c.x), ry = Math.abs(project(wk.x, 0.4, wk.z - r).y - c.y);
+      ctx.setLineDash([12, 8]); ctx.lineWidth = 4; ctx.strokeStyle = `rgba(255,90,74,${0.6 + 0.4 * Math.sin(state.t * 8)})`;
+      ctx.beginPath(); ctx.ellipse(c.x, c.y, rx, ry, 0, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
+      text('HIT HERE', c.x, c.y - ry - 18, 18, '#ff8a7a', 'center', '800');
+    }
+  }
+  // the Drill Queen's charge lane
+  if (b.charge && b.charge.phase === 'aim') {
+    const a = project(b.charge.x, 0.3, b.z), z = project(b.charge.x, 0.3, state.z + 6);
+    if (a.vis && z.vis) {
+      ctx.globalAlpha = 0.25 + 0.25 * Math.sin(state.t * 20); ctx.lineCap = 'round';
+      ctx.strokeStyle = '#ff3a26'; ctx.lineWidth = 60; ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(z.x, z.y); ctx.stroke();
+      ctx.globalAlpha = 1; text('CHARGE! MOVE ASIDE', W / 2, H * 0.5, 30, '#ff6a5a', 'center', '800');
+    }
+  }
+  const y = H - 128, frac = b.kind === 'rig' && b.phase === 1 ? b.pods.reduce((a, p) => a + Math.max(0, p.hp), 0) / b.podMax : Math.max(0, b.hp) / b.hpMax;
+  const hint = { queen: 'Shoot it · dodge the red lane', harvester: 'Drop beacons on its glowing hatch',
+    rig: b.phase === 1 ? 'Shoot both gun pods' : 'Drop beacons on the core' }[b.kind];
+  roundRect(30, y, W - 60, 96, 18, 'rgba(40,6,6,0.78)', '#ff6a5a');
+  text(B.name.toUpperCase(), 54, y + 28, 22, '#ffb0a0', 'left', '800');
+  text(hint, W - 54, y + 28, 18, '#ffffff', 'right', '700');
+  roundRect(54, y + 54, W - 108, 24, 12, 'rgba(255,255,255,0.12)');
+  if (frac > 0) roundRect(54, y + 54, (W - 108) * frac, 24, 12, b.hitT > 0 ? '#ffffff' : '#ff4a3a');
+  if (b.kind === 'rig') text(b.phase === 1 ? 'PODS' : 'CORE', W / 2, y + 67, 15, '#ffffff', 'center', '800');
 }
 
 // ---- Game state --------------------------------------------------------------------------
@@ -523,8 +790,8 @@ function loadBest() { try { return Number(localStorage.getItem('triton-best')) |
 function saveBest(v) { try { localStorage.setItem('triton-best', String(v)); } catch { /* private mode */ } }
 // Coins and bought upgrades live across runs; ?coins=N sets the coins for a check
 function loadWallet() {
-  try { const w = JSON.parse(localStorage.getItem('triton-wallet')) || {}; return { coins: w.coins || 0, up: w.up || {} }; }
-  catch { return { coins: 0, up: {} }; }
+  try { const w = JSON.parse(localStorage.getItem('triton-wallet')) || {}; return { coins: w.coins || 0, up: w.up || {}, ch: w.ch || {} }; }
+  catch { return { coins: 0, up: {}, ch: {} }; }
 }
 function saveWallet() { try { localStorage.setItem('triton-wallet', JSON.stringify(wallet)); } catch { /* private mode */ } }
 const wallet = loadWallet();
@@ -537,17 +804,20 @@ function reset() {
     x: 0, z: 0, vx: 0, bank: 0, hull: stat.hullMax, battery: 0, batteryMax: 1, beacons: 0, grace: 0,
     fireCd: 0, dropCd: 0, mult: 1, multT: 0, turn: 0, winT: 0, habitatHits: 0, hullLost: 0, kills: 0,
     banner: 0, bannerText: '', noBeaconT: 0, shake: 0, stars: 0, reason: '', final: false,
-    tasksDone: 0, tasksTotal: 0, jammed: 0, hintT: 0, diveCoins: 0 };
+    tasksDone: 0, tasksTotal: 0, jammed: 0, hintT: 0, diveCoins: 0, survey: 0, boss: null, bossDone: false,
+    pw: { triple: 0, shield: 0, sonar: 0 }, powers: 0, maxMult: 1, ch: [], chToast: 0 };
   startDive(Math.max(0, Math.min(CONFIG.dives.length - 1, (Number(params.get('dive')) || 1) - 1)));
 }
 function startDive(i) {
   const D = CONFIG.dives[i];
   state.dive = i; state.diveStartScore = state.score;
   state.hull = stat.hullMax; state.battery = state.batteryMax = stat.battery(D); state.beacons = stat.beaconStart;
-  state.pass = 0; state.diveCoins = 0; state.habitatHits = 0; state.hullLost = 0; state.kills = 0; state.x = 0; state.vx = 0;
+  state.pass = 0; state.diveCoins = 0; state.boss = null; state.bossDone = false; state.habitatHits = 0; state.hullLost = 0; state.kills = 0; state.x = 0; state.vx = 0;
   state.mult = 1; state.multT = 0; state.winT = 0; state.grace = 0; state.final = false; state.reason = '';
   state.hintT = i === 0 ? 9 : 0;
+  state.pw = { triple: 0, shield: 0, sonar: 0 }; state.powers = 0; state.maxMult = 1; state.chToast = 0;
   buildDive(i);
+  state.ch = makeChallenges();
   state.tasksTotal = targets.length;
   startPass();
   state.banner = 3; state.bannerText = `Dive ${i + 1} · ${D.name} · ${D.depth} m`;
@@ -561,12 +831,13 @@ function startPass() {
   for (const b of bubbles) dive.group.remove(b.obj);
   for (const b of falling) dive.group.remove(b.obj);
   for (const p of pickups) dive.group.remove(p.obj);
-  shots = []; bubbles = []; falling = []; pickups = [];
+  for (const p of powers) dive.group.remove(p.obj);
+  shots = []; bubbles = []; falling = []; pickups = []; powers = [];
   const D = dive.D, idx = Math.min(state.pass, 3) - 1, LEN = dive.LEN, HALF = dive.HALF;
   plan = [];
   const zStart = state.pass === 1 ? -150 : -45;
-  for (const kind of ['drone', 'mine', 'sentinel'])
-    for (let k = 0; k < D[kind + 's'][idx]; k++)
+  if (!state.boss) for (const kind of ['drone', 'mine', 'sentinel'])
+    for (let k = 0; k < D[kind + 's'][idx] + (D[kind + 's'][idx] ? state.survey : 0); k++)
       plan.push({ kind, z: rr(-(LEN - 25), zStart), x: rr(-HALF + 1, HALF - 1) });
   plan.sort((a, b) => b.z - a.z);
   // Crawlers head for unscanned targets and sit on them
@@ -585,12 +856,15 @@ function startPass() {
     }
   };
   put('crate', D.crates); put('battery', D.batteries); put('patch', D.patches);
-  if (state.pass > 1) { state.banner = 2; state.bannerText = `Pass ${state.pass} · ${state.tasksTotal - state.tasksDone} scan${state.tasksTotal - state.tasksDone === 1 ? '' : 's'} left`; }
+  if (state.pass > 1) {
+    const left = state.tasksTotal - state.tasksDone;
+    state.banner = 2; state.bannerText = state.boss ? `${state.boss.B.name} follows you` : `Pass ${state.pass} · ${left} scan${left === 1 ? '' : 's'} left · robots faster`;
+  }
 }
 
 function award(base, x, y, z, label) {
   if (state.multT > 0) state.mult = Math.min(tune.chainMax, state.mult + 1); else state.mult = 1;
-  state.multT = tune.chainWindow;
+  state.multT = tune.chainWindow; state.maxMult = Math.max(state.maxMult, state.mult);
   const pts = Math.round(base * state.mult);
   state.score += pts;
   pops.push({ x, y, z, text: `+${pts}${state.mult > 1 ? ' ×' + state.mult : ''}`, sub: label, color: '#ffe680', t: 0 });
@@ -602,6 +876,11 @@ function penalty(p, x, y, z, label) {
 }
 function hurt(x, y, z) {
   if (state.grace > 0 || state.hull <= 0) return;
+  if (state.pw.shield > 0) { // the bubble shield takes the hit
+    state.pw.shield = 0; state.grace = tune.hitGrace; burst(x, y, z, 50, 0x7fb2ff, 9);
+    pops.push({ x: state.x, y: tune.cruiseHeight + 2, z: state.z - 3, text: 'Shield popped!', sub: '', color: '#7fb2ff', t: 0 });
+    tone(400, 0.25, 'sine', 0.15, -200); events.push({ type: 'shield' }); return;
+  }
   state.hull--; state.hullLost++; state.grace = tune.hitGrace; state.shake = 0.5;
   burst(x, y, z, 50, 0xffffff, 10); burst(x, y, z, 30, 0xff5a30, 7);
   sfx.hurt(); events.push({ type: 'hurt', hull: state.hull });
@@ -619,6 +898,7 @@ function winDive() {
   const pts = Math.round(state.battery * 2 + state.hull * 50);
   state.score += pts; state.bonus = pts;
   earn(state.stars * tune.coinStar);
+  checkChallenges(true);
   state.final = state.dive === CONFIG.dives.length - 1;
   if (state.score > state.best) { state.best = state.score; saveBest(state.best); state.newBest = true; } else state.newBest = false;
   state.gained = state.final ? 'All three dives surveyed' : `${D.name} surveyed`;
@@ -655,7 +935,7 @@ function checkScans() {
 
 // ---- Play update -------------------------------------------------------------------------
 function updatePlay(dt) {
-  const D = dive.D, HALF = dive.HALF, h = tune.cruiseHeight;
+  const D = dive.D, HALF = dive.HALF, h = tune.cruiseHeight, th = threat();
   state.t += dt;
   if (state.banner > 0) state.banner -= dt;
   if (state.hintT > 0) state.hintT -= dt;
@@ -663,6 +943,7 @@ function updatePlay(dt) {
   if (state.grace > 0) state.grace -= dt;
   if (state.shake > 0) state.shake -= dt;
   if (state.noBeaconT > 0) state.noBeaconT -= dt;
+  if (state.chToast > 0) state.chToast -= dt;
   updateFx(dt);
   if (state.winT > 0) { state.winT -= dt; state.z -= tune.cruiseSpeed * dt * 0.5; if (state.winT <= 0) winDive(); return; }
   if (state.turn > 0) { state.turn -= dt; if (state.turn <= 0) startPass(); return; }
@@ -675,7 +956,7 @@ function updatePlay(dt) {
   state.x = Math.max(-HALF, Math.min(HALF, state.x + dx));
   state.bank += ((dx / dt) * 0.045 - state.bank) * Math.min(1, 8 * dt);
   state.z -= tune.cruiseSpeed * dt;
-  state.battery -= dt;
+  if (!state.boss) state.battery -= dt; // the battery holds during a boss fight
   if (state.battery <= 0) { state.battery = 0; fail('Battery empty'); return; }
 
   // Beacons: hold to carpet
@@ -710,12 +991,16 @@ function updatePlay(dt) {
   state.fireCd -= dt;
   if (state.fireCd <= 0) {
     state.fireCd = stat.fireInterval;
-    const o = new THREE.Mesh(G.shot, M.shot); o.position.set(state.x, h - 0.1, state.z - 2.4); dive.group.add(o);
-    shots.push({ obj: o, x: state.x, y: h - 0.1, z: state.z - 2.4, d: 0 }); sfx.shot();
+    for (const a of state.pw.triple > 0 ? [-1, 0, 1] : [0]) { // triple shot fans out
+      const o = new THREE.Mesh(G.shot, M.shot); o.position.set(state.x, h - 0.1, state.z - 2.4); o.rotation.y = -a * tune.powerSpread; dive.group.add(o);
+      shots.push({ obj: o, x: state.x, y: h - 0.1, z: state.z - 2.4, d: 0, vx: a * tune.powerSpread * tune.shotSpeed });
+    }
+    sfx.shot();
   }
   for (const s of shots) {
-    s.z -= tune.shotSpeed * dt; s.d += tune.shotSpeed * dt; s.obj.position.z = s.z;
+    s.z -= tune.shotSpeed * dt; s.d += tune.shotSpeed * dt; s.x += s.vx * dt; s.obj.position.set(s.x, s.y, s.z);
     if (s.d > tune.shotRange) s.dead = true;
+    if (!s.dead && bossShot(s)) s.dead = true;
     for (const e of enemies) {
       if (s.dead || e.dead || !ROBOT[e.kind].air) continue;
       if (Math.hypot(s.x - e.x, s.y - e.y, s.z - e.z) < tune.shotRadius + ROBOT[e.kind].r) {
@@ -746,10 +1031,10 @@ function updatePlay(dt) {
     const pulse = e.hitT > 0 ? 1.25 : 1;
     if (e.kind === 'drone') {
       // weaves side to side, then dashes at Triton when close
-      e.z += tune.droneSpeed * dt;
+      e.z += tune.droneSpeed * th * dt;
       const gap = state.z - e.z;
       if (gap > tune.droneDash) e.x += Math.cos(e.t * tune.droneWeaveRate) * tune.droneWeave * tune.droneWeaveRate * dt;
-      else if (gap > 2) e.x += Math.sign(state.x - e.x) * Math.min(Math.abs(state.x - e.x), tune.droneHoming * dt);
+      else if (gap > 2) e.x += Math.sign(state.x - e.x) * Math.min(Math.abs(state.x - e.x), tune.droneHoming * th * dt);
       e.x = Math.max(-dive.HALF - 2, Math.min(dive.HALF + 2, e.x));
       e.y = h + Math.sin(e.t * 2.2) * 0.4;
       e.obj.position.set(e.x, e.y, e.z); e.obj.rotation.z += dt * 6;
@@ -762,7 +1047,7 @@ function updatePlay(dt) {
       if (t && !t.scanned) {
         const dxx = t.x - e.x, dzz = t.z - e.z, dist = Math.hypot(dxx, dzz);
         if (dist > 0.8) {
-          e.x += dxx / dist * tune.crawlerSpeed * dt; e.z += dzz / dist * tune.crawlerSpeed * dt;
+          e.x += dxx / dist * tune.crawlerSpeed * th * dt; e.z += dzz / dist * tune.crawlerSpeed * th * dt;
           e.obj.rotation.y = Math.atan2(dxx, dzz); e.sitting = false;
         } else { if (!e.sitting) { e.sitting = true; t.dirty = true; } e.obj.rotation.y += dt * 0.6; }
       }
@@ -772,17 +1057,11 @@ function updatePlay(dt) {
       const dz = e.z - state.z;
       e.obj.rotation.y = Math.atan2(state.x - e.x, state.z - e.z);
       if (dz < -6 && dz > -tune.sentinelRange && e.cd <= 0) {
-        e.cd = tune.sentinelReload;
-        const sx = e.x, sy = 2, sz = e.z, tt = Math.hypot(state.x - sx, h - sy, state.z - sz) / tune.bubbleSpeed;
-        const tx = state.x, ty = h, tz = state.z - tune.cruiseSpeed * tt;
-        const L = Math.hypot(tx - sx, ty - sy, tz - sz);
-        const o = new THREE.Mesh(G.bubble, M.bubble); o.position.set(sx, sy, sz); dive.group.add(o);
-        bubbles.push({ obj: o, x: sx, y: sy, z: sz, vx: (tx - sx) / L * tune.bubbleSpeed, vy: (ty - sy) / L * tune.bubbleSpeed,
-          vz: (tz - sz) / L * tune.bubbleSpeed, life: 6 });
-        burst(sx, sy, sz, 8, 0xff8a6a, 3); tone(300, 0.12, 'sine', 0.06, 200);
+        e.cd = tune.sentinelReload / th;
+        fireBubble(e.x, 2, e.z);
       }
     }
-    e.obj.scale.setScalar(ROBOT[e.kind].s * pulse);
+    e.obj.scale.setScalar(ROBOT[e.kind].s * pulse * (e.armored ? 1.25 : 1));
     if (ROBOT[e.kind].air) {
       if (Math.hypot(e.x - state.x, e.y - h, e.z - state.z) < tune.hitRadius + ROBOT[e.kind].r) {
         killRobotQuiet(e); hurt(state.x, h, state.z);
@@ -790,6 +1069,8 @@ function updatePlay(dt) {
     }
   }
   enemies = enemies.filter(e => !e.dead);
+  if (state.boss) updateBoss(dt);
+  if (scene !== 'play') return;
   for (const b of bubbles) {
     b.life -= dt; b.x += b.vx * dt; b.y += b.vy * dt; b.z += b.vz * dt;
     b.obj.position.set(b.x, b.y, b.z); b.obj.rotation.x += dt * 3;
@@ -814,6 +1095,8 @@ function updatePlay(dt) {
     }
   }
   pickups = pickups.filter(p => !p.dead);
+  updatePowers(dt);
+  checkChallenges(false);
   // Mantas glide, turn at the edges, flee when hit
   for (const m of mantas) {
     const sp = tune.mantaSpeed * (m.flee > 0 ? 2.5 : 1);
@@ -825,7 +1108,8 @@ function updatePlay(dt) {
   }
 
   // End of the strip: turn for the next pass; all scans done: the dive is complete
-  if (state.tasksDone >= state.tasksTotal && state.winT <= 0) {
+  if (state.tasksDone >= state.tasksTotal && state.winT <= 0 && !state.boss && D.boss && !state.bossDone) { startBoss(); return; }
+  if (state.tasksDone >= state.tasksTotal && state.winT <= 0 && !state.boss) {
     state.winT = 1.6; state.banner = 1.6; state.bannerText = 'All scans complete!';
     for (const e of enemies) if (ROBOT[e.kind].air) { burst(e.x, e.y, e.z, 20, 0xffb030, 6); removeRobot(e); }
     enemies = enemies.filter(e => !e.dead);
@@ -841,7 +1125,7 @@ function landingPoint() {
   return { x: state.x + (state.vx * 0.3 + dive.D.current) * T, z: state.z + 0.6 + vz * (1 - Math.exp(-k * T)) / k };
 }
 function land(b) {
-  const r = stat.scanRadius;
+  const r = scanR();
   paint(b.x, b.z, r);
   b.kept = true; b.obj.position.set(b.x, 0.25, b.z); b.obj.rotation.set(0, 0, 0);
   landed.push(b);
@@ -850,6 +1134,8 @@ function land(b) {
   ring.t = 0; ring.life = 0.7; ring.size = r; ring.mesh.position.set(b.x, 0.3, b.z); ring.mesh.visible = true;
   if (landed.length % 2 === 0) sfx.ping();
   for (const t of targets) if (!t.scanned && Math.hypot(t.x - b.x, t.z - b.z) < t.r + r + 1) t.dirty = true;
+  const wk = state.boss && bossWeakSpot(state.boss);
+  if (wk && Math.hypot(wk.x - b.x, wk.z - b.z) < tune.bossHitRadius) { burst(b.x, 1.5, b.z, 12, 0xff8a6a, 5, 2); bossHit(); }
   for (const c of corals) {
     if (Math.hypot(c.x - b.x, c.z - b.z) < tune.coralRadius) {
       c.flash = 0.6; burst(c.x, 1, c.z, 16, 0xff6a8a, 4, 1);
@@ -977,6 +1263,7 @@ function drawHud() {
   text(`BEST ${Math.max(state.best, state.score)}`, 38, 92, 18, '#9fc3d8', 'left');
   if (state.mult > 1 && state.multT > 0) {
     roundRect(170, 30, 70, 40, 12, 'rgba(255,210,58,0.9)'); text(`×${state.mult}`, 205, 51, 26, '#2a1d00', 'center', '800');
+    roundRect(170, 76, 70 * Math.max(0, state.multT / tune.chainWindow), 6, 3, GOLD); // the chain runs out
   }
   for (let k = 0; k < stat.hullMax; k++) shieldIcon(286 + k * 34, 50, k < state.hull);
   batteryIcon(270, 80, 120, 24, state.battery / state.batteryMax);
@@ -988,7 +1275,7 @@ function drawHud() {
   const rows = [['vent', 'Vents'], ['nodules', 'Nodule fields'], ['wreck', 'Wreck']].filter(([k]) => targets.some(t => t.kind === k));
   const ph = 84 + rows.length * 38;
   roundRect(14, 134, 300, ph, 16, PANEL);
-  text('GOAL: SCAN ALL TARGETS', 32, 158, 16, GOLD, 'left', '800');
+  text(state.boss ? 'GOAL: DEFEAT THE BOSS' : 'GOAL: SCAN ALL TARGETS', 32, 158, 16, state.boss ? '#ff8a7a' : GOLD, 'left', '800');
   rows.forEach(([k, name], i) => {
     const all = targets.filter(t => t.kind === k), done = all.filter(t => t.scanned).length, jam = all.some(t => t.jammed);
     const y = 194 + i * 38;
@@ -1009,11 +1296,11 @@ function drawHud() {
   const playing = state.turn <= 0 && state.winT <= 0;
   // where the beacons will land: the circle each one paints
   if (playing) {
-    const L = landingPoint(), r = stat.scanRadius, c = project(L.x, 0.3, L.z);
+    const L = landingPoint(), r = scanR(), c = project(L.x, 0.3, L.z);
     const rx = Math.abs(project(L.x + r, 0.3, L.z).x - c.x), ry = Math.abs(project(L.x, 0.3, L.z - r).y - c.y);
     const on = down.has('Space') || pointer.down;
     ctx.beginPath(); ctx.ellipse(c.x, c.y, rx, ry, 0, 0, Math.PI * 2);
-    if (on) { ctx.fillStyle = 'rgba(95,245,224,0.22)'; ctx.fill(); }
+    if (on) { ctx.fillStyle = state.pw.sonar > 0 ? 'rgba(208,127,255,0.25)' : 'rgba(95,245,224,0.22)'; ctx.fill(); }
     ctx.setLineDash(on ? [] : [10, 8]); ctx.lineWidth = 3; ctx.strokeStyle = on ? TEAL : 'rgba(255,255,255,0.7)'; ctx.stroke(); ctx.setLineDash([]);
     ctx.beginPath(); ctx.moveTo(c.x - 8, c.y); ctx.lineTo(c.x + 8, c.y); ctx.moveTo(c.x, c.y - 6); ctx.lineTo(c.x, c.y + 6);
     ctx.lineWidth = 2; ctx.strokeStyle = on ? TEAL : 'rgba(255,255,255,0.8)'; ctx.stroke();
@@ -1050,6 +1337,22 @@ function drawHud() {
     roundRect(W / 2 - 230, H - 310, 460, 50, 14, 'rgba(90,10,10,0.7)');
     text('A crawler jams a target: drop beacons on it!', W / 2, H - 285, 20, '#ffd0c8');
   }
+  // power-ups: labels on the ones ahead, timers for the ones running
+  for (const p of powers) {
+    const c = project(p.x, tune.cruiseHeight + 1.6, p.z); if (!c.vis || c.y < 200 || !p.obj.visible) continue;
+    text(POWER[p.kind].name.toUpperCase(), c.x, c.y, 16, POWER[p.kind].css, 'center', '800');
+  }
+  let py = 192;
+  for (const k in POWER) {
+    const left = state.pw[k]; if (left <= 0) continue;
+    const P = POWER[k], full = k === 'shield' ? tune.shieldTime : tune.powerTime;
+    roundRect(W - 150, py, 136, 40, 14, PANEL, P.css);
+    text(P.letter, W - 128, py + 21, 22, P.css, 'center', '800');
+    roundRect(W - 108, py + 15, 84, 10, 5, 'rgba(255,255,255,0.15)');
+    roundRect(W - 108, py + 15, 84 * Math.min(1, left / full), 10, 5, P.css);
+    py += 48;
+  }
+  drawBossHud();
   // pops
   for (const p of pops) {
     const s = project(p.x, p.y + p.t * 2, p.z); if (!s.vis) continue;
@@ -1057,6 +1360,13 @@ function drawHud() {
     if (p.coin) { coinIcon(s.x - 26, s.y, 11); text(p.text, s.x - 10, s.y, 26, p.color, 'left', '800'); }
     else text(p.text, s.x, s.y, 30, p.color, 'center', '800');
     if (p.sub) text(p.sub, s.x, s.y + 26, 16, '#ffffff');
+    ctx.globalAlpha = 1;
+  }
+  if (state.chToast > 0) {
+    ctx.globalAlpha = Math.min(1, state.chToast * 2);
+    roundRect(60, 348, W - 120, 74, 18, 'rgba(10,60,56,0.92)', TEAL);
+    text('CHALLENGE DONE', W / 2, 370, 16, TEAL, 'center', '800');
+    text(`${state.chToastText}  +${state.chToastCoins}`, W / 2, 400, 22, '#ffffff', 'center', '800');
     ctx.globalAlpha = 1;
   }
   if (state.noBeaconT > 0) text('Out of beacons: grab a crate', W / 2, H - 300, 26, '#ff8a7a', 'center', '700');
@@ -1243,20 +1553,24 @@ function drawWorkshop() {
 // The briefing before each dive: short. The goal and how a scan works every time;
 // the controls on the first dive only; only what is new about the enemies.
 function drawBriefing() {
-  const D = dive.D, n = CONFIG.dives.length, first = state.dive === 0;
-  const prev = first ? null : CONFIG.dives[state.dive - 1];
+  const D = dive.D, n = CONFIG.dives.length, first = state.dive === 0 && state.survey === 0;
+  const prev = first ? null : CONFIG.dives[(state.dive + n - 1) % n];
   const has = (d, k) => d[k + 's'].some(v => v > 0);
   const FOES = { drone: 'Drill drone · shoot it', mine: 'Mine buoy · shoot it or dodge',
     crawler: 'Crawler · drop beacons on it', sentinel: 'Sentinel · drop beacons on it' };
   const rows = Object.keys(FOES).filter(k => has(D, k) && !(prev && has(prev, k))).map(k => [k, FOES[k]]);
   if (first) rows.push(['protect', 'Coral & mantas · keep beacons off them']);
   if (D.current && !(prev && prev.current)) rows.push(['current', 'A current drifts your beacons']);
-  if (prev && D.crawlerHp > prev.crawlerHp) rows.push(['crawler', `Crawlers now take ${D.crawlerHp} beacon hits`]);
+  if (prev && D.crawlerHp > prev.crawlerHp && state.dive) rows.push(['crawler', `Crawlers now take ${D.crawlerHp} beacon hits`]);
+  if (state.survey) rows.push(['threat', `Survey ${state.survey + 1}: robots faster and tougher`]);
+  const B = CONFIG.bosses[D.boss];
+  if (B) rows.push(['boss', `${B.name} · ${B.tip}`]);
   const goalH = 236, ctrlH = first ? 176 : 0, foeH = rows.length ? 60 + rows.length * 46 : 0;
-  const total = 130 + goalH + (ctrlH ? ctrlH + 16 : 0) + (foeH ? foeH + 16 : 0) + 80;
+  const chH = state.ch.length ? 60 + state.ch.length * 40 + (first ? 30 : 0) : 0;
+  const total = 130 + goalH + (ctrlH ? ctrlH + 16 : 0) + (foeH ? foeH + 16 : 0) + (chH ? chH + 16 : 0) + 80;
   ctx.fillStyle = 'rgba(2,11,22,0.78)'; ctx.fillRect(0, 0, W, H);
   let y = Math.max(24, (H - total) / 2);
-  text(`DIVE ${state.dive + 1} OF ${n}`, W / 2, y + 18, 20, TEAL, 'center', '800');
+  text(`${state.survey ? `SURVEY ${state.survey + 1} · ` : ''}DIVE ${state.dive + 1} OF ${n}`, W / 2, y + 18, 20, TEAL, 'center', '800');
   text(D.name, W / 2, y + 62, 46, '#ffffff', 'center', '800');
   text(`${D.depth} m deep`, W / 2, y + 102, 20, '#9fc3d8');
   y += 130;
@@ -1266,6 +1580,7 @@ function drawBriefing() {
   text(`Scan all ${targets.length} targets`, 56, y + 72, 32, '#ffffff', 'left', '800');
   const kinds = ['vent', 'nodules', 'wreck'].map(k => [k, targets.filter(t => t.kind === k).length]).filter(r => r[1]);
   kinds.forEach(([k, c], i) => { taskIcon(k, 70 + i * 90, y + 118, '#e9f1f7'); text(`×${c}`, 88 + i * 90, y + 120, 22, '#e9f1f7', 'left', '700'); });
+  if (B) { const bx = 56 + kinds.length * 90; text('then', bx, y + 120, 20, '#cfe3ef', 'left'); roundRect(bx + 46, y + 105, 64, 30, 8, '#ff4a3a'); text('BOSS', bx + 78, y + 121, 16, '#ffffff', 'center', '800'); }
   text('Hold over a yellow ring until', 56, y + 172, 20, '#cfe3ef', 'left');
   text('it fills up to 100% = scanned', 56, y + 200, 20, '#cfe3ef', 'left');
   { // a ring that fills, like the one in the game
@@ -1292,10 +1607,19 @@ function drawBriefing() {
       const ry = y + 76 + i * 46;
       if (k === 'protect') { robotIcon('coral', 68, ry); robotIcon('manta', 100, ry); }
       else if (k === 'current') { ctx.strokeStyle = '#9fc3d8'; ctx.lineWidth = 3; for (const o of [-8, 4]) { ctx.beginPath(); ctx.moveTo(60, ry + o); ctx.bezierCurveTo(74, ry + o - 8, 86, ry + o + 8, 104, ry + o); ctx.stroke(); } }
+      else if (k === 'boss') { roundRect(56, ry - 14, 58, 28, 8, '#ff4a3a'); text('BOSS', 85, ry + 1, 15, '#ffffff', 'center', '800'); }
+      else if (k === 'threat') { ctx.fillStyle = '#ff6a5a'; for (const o of [0, 14]) { ctx.beginPath(); ctx.moveTo(70 + o, ry + 8); ctx.lineTo(80 + o, ry - 8); ctx.lineTo(90 + o, ry + 8); ctx.lineTo(84 + o, ry + 8); ctx.lineTo(80 + o, ry + 1); ctx.lineTo(76 + o, ry + 8); ctx.fill(); } }
       else robotIcon(k, 84, ry);
       text(line, 134, ry, 21, '#e9f1f7', 'left');
     });
     y += foeH + 16;
+  }
+  if (chH) {
+    roundRect(30, y, W - 60, chH, 20, PANEL, 'rgba(95,245,224,0.4)');
+    text('CHALLENGES', 56, y + 32, 18, TEAL, 'left', '800'); text('optional · bonus coins', W - 56, y + 32, 16, '#9fc3d8', 'right');
+    state.ch.forEach((c, i) => challengeRow(c, 56, y + 72 + i * 40, W - 112));
+    if (first) text('Robots may drop power-ups: fly through them', W / 2, y + chH - 22, 17, '#9fc3d8');
+    y += chH + 16;
   }
   const k = 0.6 + 0.4 * Math.sin(state.t * 3);
   ctx.globalAlpha = k; text('Tap to dive', W / 2, Math.min(H - 30, y + 40), 32, '#ffffff', 'center', '800'); ctx.globalAlpha = 1;
@@ -1408,6 +1732,7 @@ const scenes = {
       panel('Paused', [[`Goal: scan all ${state.tasksTotal} targets (${state.tasksDone} done)`, GOLD],
         ['Steer the white circle onto a ring'], ['Hold until the ring is full = scanned'],
         ['Drag or ← → steer · hold or Space drop'], ['Gun fires by itself · M: sound'],
+        ...state.ch.map(c => [`${c.done ? '✓' : chState(c).lost ? '✗' : '○'} ${c.text}`, c.done ? TEAL : '#cfe3ef', 21]),
         ['Tap, P or Enter to continue', '#ffffff']]);
     },
   },
@@ -1431,9 +1756,10 @@ const scenes = {
   results: {
     update(dt) {
       updateFx(dt); state.t += dt;
-      const next = () => { if (state.final) { newRun(); scene = 'title'; } else { startDive(state.dive + 1); scene = 'briefing'; } };
+      const next = () => { if (state.final) state.survey++; startDive(state.final ? 0 : state.dive + 1); scene = 'briefing'; };
       if (pressed('Enter') || pressed('Space') || uiHit === 'next') next();
       else if (pressed('KeyW') || uiHit === 'shop') openShop(next);
+      else if (uiHit === 'title') { newRun(); scene = 'title'; }
     },
     draw() {
       drawWorld(); ctx.clearRect(0, 0, W, H);
@@ -1446,10 +1772,13 @@ const scenes = {
         [`Bonus +${state.bonus} (battery and hull)`],
         [`Score ${state.score}${state.newBest ? ' · new best!' : ''}`, '#ffffff', 30],
         [`Coins +${state.diveCoins}`, GOLD, 28],
+        ...state.ch.map(() => ['']),
       ]);
-      const h = 150 + 7 * 44;
-      button('next', state.final ? 'BACK TO TITLE' : `DIVE ${state.dive + 2}`, 110, y + h + 24, W - 220, 84);
+      state.ch.forEach((c, i) => challengeRow(c, 90, y + 112 + (7 + i) * 44, W - 180, 20));
+      const h = 150 + (7 + state.ch.length) * 44;
+      button('next', state.final ? `SURVEY ${state.survey + 2} · HARDER` : `DIVE ${state.dive + 2}`, 110, y + h + 24, W - 220, 84);
       shopButton(110, y + h + 124, W - 220, 72);
+      if (state.final) button('title', 'TITLE', W / 2 - 90, y + h + 214, 180, 56, 'ghost');
       for (let k = 0; k < 3; k++) star(W / 2 - 70 + k * 70, y + 150, 26, k < state.stars);
       if (state.final) text('All three dives surveyed. The deep sea thanks you.', W / 2, y - 40, 22, GOLD, 'center', '700');
     },
@@ -1484,6 +1813,11 @@ window.game = {
   get events() { return events; },
   // read-only views for checks: where the scan targets and robots are
   get targets() { return targets.map(t => ({ kind: t.kind, x: t.x, z: t.z, r: t.r, scanned: t.scanned, jammed: t.jammed, frac: t.frac, prog: t.prog })); },
+  get boss() { const b = state.boss; return b && { kind: b.kind, hp: b.hp, hpMax: b.hpMax, phase: b.phase, x: b.x, z: b.z, d: b.d, pods: b.pods.map(p => p.dead ? 0 : p.hp), charge: b.charge && b.charge.phase, weak: bossWeakSpot(b) }; },
+  get threat() { return threat(); },
+  get powers() { return { active: { ...state.pw }, ahead: powers.map(p => ({ kind: p.kind, x: p.x, z: p.z })) }; },
+  get challenges() { return state.ch.map(c => ({ id: c.id, text: c.text, done: c.done, ...chState(c) })); },
+  dropPower(kind, ahead = 30) { dropPower(state.x, state.z - ahead, kind); }, // for checks
   get robots() { return enemies.map(e => ({ kind: e.kind, x: e.x, z: e.z, hp: e.hp })); },
   step(n = 1, draw = true, alpha = 1) {
     for (let i = 0; i < n; i++) step();

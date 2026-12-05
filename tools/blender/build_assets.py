@@ -442,6 +442,98 @@ def build_hull_patch():
     return p
 
 
+# ---- Bosses: one per dive, several times the size of a robot, same yellow-and-black kit ----
+
+def build_boss_queen():
+    """Drill Queen (dive 1): a swimming drill mothership that launches drones."""
+    bpy.ops.mesh.primitive_cylinder_add(vertices=8, radius=1.1, depth=4.4,
+                                        rotation=(math.radians(90), 0, 0))
+    body = finish(bpy.context.object, "robot")
+    body.name = "BossQueen"
+    add("primitive_cone_add", "robot_dark", body, "Drill", vertices=8, radius1=1.1, radius2=0.0,
+        depth=2.4, rotation=(math.radians(90), 0, 0), location=(0, -3.4, 0))
+    for y in (-1.2, 0.2, 1.5):
+        add("primitive_cylinder_add", "robot_dark", body, f"Band_{y}", vertices=8, radius=1.14, depth=0.2,
+            rotation=(math.radians(90), 0, 0), location=(0, y, 0))
+    for side in (1, -1):
+        add("primitive_cube_add", "robot_dark", body, f"Bay_{side}", scale=(0.8, 2.2, 0.7), size=1,
+            location=(side * 1.5, 0.4, -0.1))
+        add("primitive_cube_add", "eye", body, f"BayLight_{side}", scale=(0.05, 1.6, 0.18), size=1,
+            location=(side * 1.92, 0.4, -0.1))
+        add("primitive_cube_add", "robot", body, f"Wing_{side}", scale=(1.6, 1.0, 0.1), size=1,
+            location=(side * 2.4, 1.3, 0.2), rotation=(0, side * math.radians(-12), 0))
+        add("primitive_cylinder_add", "robot_dark", body, f"Thruster_{side}", vertices=8, radius=0.35,
+            depth=0.9, rotation=(math.radians(90), 0, 0), location=(side * 0.6, 2.6, 0))
+    add("primitive_cube_add", "robot", body, "Fin", scale=(0.12, 1.6, 1.0), size=1, location=(0, 1.0, 1.3))
+    for x in (-0.5, 0, 0.5):
+        add("primitive_cube_add", "eye", body, f"Eye_{x}", scale=(0.22, 0.08, 0.14), size=1,
+            location=(x, -1.6, 0.85))
+    return body
+
+
+def build_boss_harvester():
+    """Harvester (dive 2): a giant sea-floor miner; beacons on its glowing hatch hurt it."""
+    bpy.ops.mesh.primitive_cube_add(size=1, location=(0, 0, 1.3))
+    body = bpy.context.object
+    body.scale = (3.6, 5.0, 1.6)
+    finish(body, "robot")
+    body.name = "BossHarvester"
+    for side in (1, -1):
+        for y in (-1.4, 1.4):
+            add("primitive_cube_add", "robot_dark", body, f"Track_{side}_{y}", scale=(0.9, 2.4, 1.0),
+                size=1, location=(side * 2.3, y, 0.5))
+        add("primitive_cube_add", "robot", body, f"Crane_{side}", scale=(0.3, 2.6, 0.3), size=1,
+            location=(side * 1.4, 0.4, 2.6), rotation=(math.radians(-18), 0, 0))
+    add("primitive_cylinder_add", "robot_dark", body, "Drum", vertices=10, radius=0.95, depth=4.2,
+        rotation=(0, math.radians(90), 0), location=(0, -3.0, 0.95))
+    for i in range(5):
+        add("primitive_cube_add", "robot", body, f"Tooth_{i}", scale=(0.25, 0.3, 2.1), size=1,
+            location=(-1.6 + i * 0.8, -3.0, 0.95), rotation=(math.radians(35), 0, 0))
+    add("primitive_cube_add", "robot_dark", body, "Cab", scale=(1.8, 1.4, 0.9), size=1, location=(0, -1.2, 2.5))
+    add("primitive_cube_add", "eye", body, "Eye", scale=(1.4, 0.06, 0.25), size=1, location=(0, -1.92, 2.55))
+    add("primitive_cylinder_add", "robot_dark", body, "Stack", vertices=8, radius=0.35, depth=1.8,
+        location=(1.1, 1.8, 2.9))
+    add("primitive_cylinder_add", "robot_dark", body, "HatchRim", vertices=10, radius=1.15, depth=0.25,
+        location=(0, 0.9, 2.2))
+    add("primitive_cylinder_add", "eye", body, "Core", vertices=10, radius=0.9, depth=0.3,
+        location=(0, 0.9, 2.25))
+    return body
+
+
+def build_boss_rig():
+    """Deep Rig (dive 3): a hovering mining rig; two gun pods (BossPod) bolt on its arms."""
+    bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=1, radius=1.5)
+    core = finish(bpy.context.object, "robot_dark")
+    core.name = "BossRig"
+    add("primitive_torus_add", "robot", core, "Ring", major_segments=12, minor_segments=4,
+        major_radius=2.1, minor_radius=0.25)
+    add("primitive_ico_sphere_add", "eye", core, "Eye", subdivisions=1, radius=0.6, location=(0, -1.25, 0.1))
+    for side in (1, -1):
+        add("primitive_cube_add", "robot", core, f"Arm_{side}", scale=(2.2, 0.4, 0.35), size=1,
+            location=(side * 2.6, 0, 0))
+    for i in range(3):
+        a = 2 * math.pi * i / 3 + math.pi / 2
+        add("primitive_cone_add", "robot", core, f"Leg_{i}", vertices=6, radius1=0.3, radius2=0.0, depth=2.6,
+            location=(math.cos(a) * 0.9, math.sin(a) * 0.9, -2.0), rotation=(math.radians(180), 0, 0))
+    add("primitive_cylinder_add", "robot_dark", core, "Mast", vertices=6, radius=0.15, depth=1.6,
+        location=(0, 0, 2.0))
+    add("primitive_ico_sphere_add", "eye", core, "Beacon", subdivisions=1, radius=0.2, location=(0, 0, 2.85))
+    return core
+
+
+def build_boss_pod():
+    """A gun pod of the Deep Rig; shot off one at a time."""
+    bpy.ops.mesh.primitive_cylinder_add(vertices=8, radius=0.75, depth=1.6, rotation=(math.radians(90), 0, 0))
+    pod = finish(bpy.context.object, "robot")
+    pod.name = "BossPod"
+    add("primitive_cylinder_add", "robot_dark", pod, "Barrel", vertices=6, radius=0.25, depth=1.0,
+        rotation=(math.radians(90), 0, 0), location=(0, -1.2, 0))
+    add("primitive_cylinder_add", "eye", pod, "Muzzle", vertices=6, radius=0.28, depth=0.1,
+        rotation=(math.radians(90), 0, 0), location=(0, -1.72, 0))
+    add("primitive_cube_add", "robot_dark", pod, "Band", scale=(1.6, 0.25, 1.6), size=1, location=(0, 0.3, 0))
+    return pod
+
+
 def export(root, folder):
     bpy.ops.object.select_all(action="DESELECT")
     root.select_set(True)
@@ -461,7 +553,8 @@ def main():
     builders = (build_triton, build_rock, build_vent, build_coral, build_nodule,
                 build_drill_drone, build_mine_buoy, build_crawler, build_sentinel,
                 build_manta, build_wreck, build_beacon, build_crate, build_battery,
-                build_hull_patch)
+                build_hull_patch, build_boss_queen, build_boss_harvester, build_boss_rig,
+                build_boss_pod)
     written = []
     for i, build in enumerate(builders):
         root = build()

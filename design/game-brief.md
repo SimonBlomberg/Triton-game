@@ -7,6 +7,10 @@ Ich hätte im dem Spiel doch gerne gegner die man abschießen kann und das spiel
 
 Mach es klarer, wann etwas als gescannt zählt; ein Fortschrittssystem mit Upgrades für Coins; das Erklär-Menü weniger überladen.
 
+Die Gegner sollen nach und nach schwerer werden, und es soll verschiedene Bosse geben.
+
+Denk dir aus, was dem Spiel mehr Tiefe gibt und es lustiger macht, und bau es ein.
+
 After play:
 
 **Pitch:** Fly nautum's underwater glider Triton in survey passes over a low-poly deep-sea floor: carpet the task targets with sensor beacons, shoot down the illegal mining robots that show up in between, and finish the dive when every scan is done.
@@ -36,8 +40,10 @@ Dive 1 (200 m) is calm for its first pass: two drill drones, then mine buoys. Mi
 ## Core loop
 - Fly a survey pass: steer over task targets and hold to carpet them; release over coral and mantas
 - Robots show up in between: the sonar gun downs the swimmers, beacons knock out the ones on the floor; they ram, explode, jam targets or shoot
+- Stopped robots may drop a power-up (triple shot, bubble shield, mega sonar): steer through it or stay on your scan line; quick kills build a ×2–×4 chain that also multiplies robot coins
+- Three optional challenges per dive pay bonus coins (once per survey)
 - End of the strip → turn for the next pass with the mapped floor kept; the task list shows what is left
-- All scans done → dive complete, results with score and stars → next dive; hull or battery gone → retry the dive
+- All scans done → the dive's boss arrives → boss down: dive complete, results with score and stars → next dive; hull or battery gone → retry the dive
 
 ## Goal & fail state
 - Goal: complete every scan task of the dive (all three dives to finish the game). Score and 1–3 stars per dive from hull left, battery left and habitat penalties.
@@ -56,6 +62,11 @@ Dive 1 (200 m) is calm for its first pass: two drill drones, then mine buoys. Mi
 - [x] Clear scans: a circle on the floor shows where beacons land; every target ring fills up with a % as it is painted, full = scanned
 - [x] Briefing before each dive: goal, how a scan works, controls (dive 1 only), only what is new about the enemies
 - [x] Coins (scans, robots, stars; kept between runs, also on a failed dive) and a workshop with 6 upgrades: wide sonar, beacon bay, battery pack, hull plating, sonar gun, thrusters
+- [x] Harder over time: a threat level per dive, rising each pass and each survey (faster robots, armoured drones); after dive 3 the survey starts again, harder
+- [x] Three bosses, one after the last scan of each dive: Drill Queen (shoot, dodge its charge), The Harvester (beacons on its hatch), Deep Rig (shoot two pods, then beacon the core)
+- [x] Power-ups dropped by robots (20 %, always from a Rig pod): triple shot, bubble shield (blocks one hit), mega sonar (bigger scan circle); timers on the HUD
+- [x] Chain: the ×2–×4 score multiplier has a visible timer and multiplies robot coins
+- [x] Challenges: three optional goals per dive (stop N robots, ×4 chain, grab power-ups, no habitat hits, lose no hull, finish within N passes); shown in the briefing, pause and results, a toast when done, paid once per survey and dive
 
 ## Keep
 -
