@@ -55,9 +55,20 @@ COLORS = {
     "beacon": (0.98, 0.85, 0.20, 1),
     "battery": (0.25, 0.90, 0.45, 1),
     "patch": (0.98, 0.50, 0.12, 1),
+    # deep-sea species for the Field Guide
+    "shell": (0.93, 0.86, 0.72, 1),
+    "stripe": (0.55, 0.28, 0.14, 1),
+    "isopod": (0.74, 0.70, 0.78, 1),
+    "angler": (0.20, 0.15, 0.13, 1),
+    "tooth": (0.95, 0.95, 0.90, 1),
+    "lure": (0.55, 1.00, 0.75, 1),
+    "vampire": (0.45, 0.06, 0.10, 1),
+    "dumbo": (0.98, 0.62, 0.55, 1),
+    "yeti": (0.93, 0.91, 0.86, 1),
+    "pupil": (0.03, 0.03, 0.04, 1),
 }
 
-EMISSIVE = {"glow": 2.0, "eye": 3.0, "battery": 1.0}
+EMISSIVE = {"glow": 2.0, "eye": 3.0, "battery": 1.0, "lure": 4.0}
 
 
 def out_dir():
@@ -534,6 +545,122 @@ def build_boss_pod():
     return pod
 
 
+# Deep-sea species: real animals, low-poly. Face -Y like everything else.
+
+def eyes(parent, mat_name, x, y, z, r):
+    for side in (1, -1):
+        add("primitive_uv_sphere_add", mat_name, parent, f"Eye_{side}", segments=6, ring_count=4,
+            radius=r, location=(side * x, y, z))
+
+
+def build_sp_nautilus():
+    bpy.ops.mesh.primitive_torus_add(major_segments=10, minor_segments=6, major_radius=0.42,
+                                     minor_radius=0.3, rotation=(0, math.radians(90), 0))
+    shell = finish(bpy.context.object, "shell")
+    shell.name = "SpNautilus"
+    for k, a in enumerate((20, 75, 130, 185)):
+        r = math.radians(a)
+        add("primitive_cube_add", "stripe", shell, f"Stripe_{k}", size=1, scale=(0.64, 0.08, 0.14),
+            location=(0, math.cos(r) * 0.62, math.sin(r) * 0.62), rotation=(r, 0, 0))
+    add("primitive_cone_add", "shell", shell, "Hood", vertices=6, radius1=0.3, radius2=0.18, depth=0.35,
+        rotation=(math.radians(90), 0, 0), location=(0, -0.62, -0.15))
+    for k in range(5):
+        a = math.radians(-60 + k * 30)
+        add("primitive_cone_add", "stripe", shell, f"Tentacle_{k}", vertices=4, radius1=0.05, radius2=0.0,
+            depth=0.6, rotation=(math.radians(100), 0, a * 0.5), location=(math.sin(a) * 0.15, -0.95, -0.2))
+    eyes(shell, "pupil", 0.22, -0.6, -0.05, 0.07)
+    return shell
+
+
+def build_sp_isopod():
+    bpy.ops.mesh.primitive_cube_add(size=1, location=(0, 0, 0.15))
+    body = bpy.context.object
+    body.scale = (0.01, 0.01, 0.01)  # an anchor; the plates make the body
+    finish(body, "isopod")
+    body.name = "SpIsopod"
+    for k in range(7):
+        y = -0.6 + k * 0.2
+        w = 0.5 - abs(k - 2.5) * 0.06
+        add("primitive_cylinder_add", "isopod", body, f"Plate_{k}", vertices=8, radius=w, depth=0.22,
+            rotation=(math.radians(90), 0, 0), location=(0, y, 0.12), scale=(1.0, 0.5, 1.0))
+    add("primitive_cone_add", "isopod", body, "Tail", vertices=6, radius1=0.35, radius2=0.1, depth=0.3,
+        rotation=(math.radians(-90), 0, 0), location=(0, 0.95, 0.1), scale=(1.0, 1.0, 0.4))
+    for side in (1, -1):
+        add("primitive_cylinder_add", "isopod", body, f"Antenna_{side}", vertices=4, radius=0.025, depth=0.8,
+            rotation=(math.radians(70), 0, side * math.radians(25)), location=(side * 0.2, -1.0, 0.25))
+        for k in range(4):
+            add("primitive_cylinder_add", "isopod", body, f"Leg_{side}_{k}", vertices=4, radius=0.03, depth=0.4,
+                rotation=(0, side * math.radians(60), 0), location=(side * 0.45, -0.4 + k * 0.25, 0.0))
+    eyes(body, "pupil", 0.25, -0.68, 0.22, 0.07)
+    return body
+
+
+def build_sp_angler():
+    bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=1, radius=0.55)
+    body = finish(bpy.context.object, "angler")
+    body.name = "SpAngler"
+    body.scale = (0.9, 1.0, 0.85)
+    add("primitive_cone_add", "angler", body, "Tail", vertices=4, radius1=0.35, radius2=0.0, depth=0.6,
+        rotation=(math.radians(-90), 0, 0), location=(0, 0.75, 0), scale=(0.3, 1.0, 1.0))
+    add("primitive_cube_add", "pupil", body, "Mouth", size=1, scale=(0.7, 0.2, 0.18), location=(0, -0.5, -0.12))
+    for k in range(5):
+        add("primitive_cone_add", "tooth", body, f"Tooth_{k}", vertices=3, radius1=0.04, radius2=0.0, depth=0.16,
+            location=(-0.24 + k * 0.12, -0.6, -0.02), rotation=(math.radians(180), 0, 0))
+    add("primitive_cylinder_add", "angler", body, "Stalk", vertices=4, radius=0.02, depth=0.7,
+        rotation=(math.radians(-40), 0, 0), location=(0, -0.45, 0.65))
+    add("primitive_ico_sphere_add", "lure", body, "Lure", subdivisions=1, radius=0.11, location=(0, -0.7, 0.95))
+    for side in (1, -1):
+        add("primitive_cone_add", "angler", body, f"Fin_{side}", vertices=3, radius1=0.2, radius2=0.0, depth=0.3,
+            rotation=(0, side * math.radians(90), 0), location=(side * 0.55, 0.1, 0))
+    eyes(body, "tooth", 0.3, -0.35, 0.25, 0.06)
+    return body
+
+
+def build_sp_vampire():
+    bpy.ops.mesh.primitive_cone_add(vertices=8, radius1=0.4, radius2=0.12, depth=0.9,
+                                    rotation=(math.radians(-90), 0, 0))
+    mantle = finish(bpy.context.object, "vampire")
+    mantle.name = "SpVampire"
+    add("primitive_cone_add", "vampire", mantle, "Web", vertices=8, radius1=0.85, radius2=0.35, depth=0.5,
+        rotation=(math.radians(-90), 0, 0), location=(0, -0.65, 0))
+    for side in (1, -1):
+        add("primitive_cube_add", "vampire", mantle, f"Fin_{side}", size=1, scale=(0.4, 0.22, 0.04),
+            location=(side * 0.38, 0.25, 0))
+    eyes(mantle, "glow", 0.3, -0.3, 0.2, 0.09)
+    return mantle
+
+
+def build_sp_dumbo():
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=8, ring_count=5, radius=0.5)
+    bell = finish(bpy.context.object, "dumbo")
+    bell.name = "SpDumbo"
+    bell.scale = (1.0, 1.0, 1.15)
+    for side in (1, -1):
+        add("primitive_uv_sphere_add", "dumbo", bell, f"Ear_{side}", segments=6, ring_count=4, radius=0.3,
+            location=(side * 0.55, 0, 0.3), scale=(1.0, 0.6, 0.15), rotation=(0, side * math.radians(-25), 0))
+    add("primitive_cone_add", "dumbo", bell, "Skirt", vertices=8, radius1=0.7, radius2=0.4, depth=0.35,
+        location=(0, 0, -0.6))
+    eyes(bell, "pupil", 0.25, -0.38, 0.05, 0.08)
+    return bell
+
+
+def build_sp_yeti():
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=8, ring_count=5, radius=0.4, location=(0, 0, 0.35))
+    body = finish(bpy.context.object, "yeti")
+    body.name = "SpYeti"
+    body.scale = (1.0, 1.2, 0.6)
+    for side in (1, -1):
+        add("primitive_cylinder_add", "yeti", body, f"Arm_{side}", vertices=6, radius=0.12, depth=0.9,
+            rotation=(math.radians(80), 0, side * math.radians(-30)), location=(side * 0.45, -0.6, 0.35))
+        add("primitive_cone_add", "yeti", body, f"Hair_{side}", vertices=6, radius1=0.22, radius2=0.05, depth=0.5,
+            rotation=(math.radians(80), 0, side * math.radians(-30)), location=(side * 0.62, -0.95, 0.33))
+        for k in range(3):
+            add("primitive_cylinder_add", "yeti", body, f"Leg_{side}_{k}", vertices=4, radius=0.04, depth=0.6,
+                rotation=(0, side * math.radians(55), 0), location=(side * 0.5, -0.1 + k * 0.25, 0.15))
+    eyes(body, "pupil", 0.12, -0.42, 0.5, 0.05)
+    return body
+
+
 def export(root, folder):
     bpy.ops.object.select_all(action="DESELECT")
     root.select_set(True)
@@ -554,7 +681,8 @@ def main():
                 build_drill_drone, build_mine_buoy, build_crawler, build_sentinel,
                 build_manta, build_wreck, build_beacon, build_crate, build_battery,
                 build_hull_patch, build_boss_queen, build_boss_harvester, build_boss_rig,
-                build_boss_pod)
+                build_boss_pod, build_sp_nautilus, build_sp_isopod, build_sp_angler,
+                build_sp_vampire, build_sp_dumbo, build_sp_yeti)
     written = []
     for i, build in enumerate(builders):
         root = build()

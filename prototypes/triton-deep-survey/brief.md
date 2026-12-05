@@ -11,6 +11,8 @@ Die Gegner sollen nach und nach schwerer werden, und es soll verschiedene Bosse 
 
 Denk dir aus, was dem Spiel mehr Tiefe gibt und es lustiger macht, und bau es ein.
 
+Eine Storyline, damit der Spieler mitfiebert, und ein Key Feature, das es von anderen Spielen abhebt: Ideen sammeln und bewerten, welche am besten ist.
+
 After play:
 
 **Pitch:** Fly nautum's underwater glider Triton in survey passes over a low-poly deep-sea floor: carpet the task targets with sensor beacons, shoot down the illegal mining robots that show up in between, and finish the dive when every scan is done.
@@ -42,6 +44,8 @@ Dive 1 (200 m) is calm for its first pass: two drill drones, then mine buoys. Mi
 - Robots show up in between: the sonar gun downs the swimmers, beacons knock out the ones on the floor; they ram, explode, jam targets or shoot
 - Stopped robots may drop a power-up (triple shot, bubble shield, mega sonar): steer through it or stay on your scan line; quick kills build a ×2–×4 chain that also multiplies robot coins
 - Three optional challenges per dive pay bonus coins (once per survey)
+- Real deep-sea animals swim or crawl across some passes: hold one in the nose-camera cone ahead to photograph it into the Field Guide
+- Between dives, a radio log moves the story on: the council vote, Hollowmark's next machine, what you have logged so far
 - End of the strip → turn for the next pass with the mapped floor kept; the task list shows what is left
 - All scans done → the dive's boss arrives → boss down: dive complete, results with score and stars → next dive; hull or battery gone → retry the dive
 
@@ -66,6 +70,8 @@ Dive 1 (200 m) is calm for its first pass: two drill drones, then mine buoys. Mi
 - [x] Three bosses, one after the last scan of each dive: Drill Queen (shoot, dodge its charge), The Harvester (beacons on its hatch), Deep Rig (shoot two pods, then beacon the core)
 - [x] Power-ups dropped by robots (20 %, always from a Rig pod): triple shot, bubble shield (blocks one hit), mega sonar (bigger scan circle); timers on the HUD
 - [x] Chain: the ×2–×4 score multiplier has a visible timer and multiplies robot coins
+- [x] Story: Lea on the support ship vs. Hollowmark Mining (fictional) racing a council vote to protect the seabed; radio-log chapters before dives 1–3, after the last boss (vote day) and for each new survey; radio calls in play (sighting, boss arrival, boss down, new species)
+- [x] Key feature, the Field Guide: 6 real deep-sea species (nautilus, giant isopod, anglerfish, vampire squid, dumbo octopus, yeti crab) as Blender models, photographed with the nose camera; first photo pays coins and goes into a Field Guide screen with real facts; the species count is the evidence in the story
 - [x] Challenges: three optional goals per dive (stop N robots, ×4 chain, grab power-ups, no habitat hits, lose no hull, finish within N passes); shown in the briefing, pause and results, a toast when done, paid once per survey and dive
 
 ## Keep

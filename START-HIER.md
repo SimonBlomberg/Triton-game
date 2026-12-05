@@ -56,6 +56,8 @@ dann auf dem Handy `http://<IP-deines-Macs>:8000` öffnen (IP: Systemeinstellung
   - **Mega sonar** (lila, „M“): Bojen scannen einen größeren Kreis
 - **Kette:** Schnelle Treffer hintereinander geben ×2 bis ×4 Punkte (gelber Balken = Restzeit); Roboter-Coins werden mit der Kette multipliziert.
 - **Challenges:** Jeder Tauchgang hat 3 freiwillige Aufgaben mit Bonus-Coins (z. B. „Stop 8 robots“, „Lose no hull“, „Finish within 3 passes“). Sie stehen im Briefing, in der Pause und im Ergebnis; jede zahlt einmal pro Survey. Werte in `config.js` unter `challenges`.
+- **Story:** Lea vom Begleitschiff funkt Triton an. In drei Tagen stimmt der Rat darüber ab, ob der Meeresboden geschützt wird, und die (erfundene) Firma Hollowmark Mining will ihn vorher abbauen. Vor jedem Tauchgang, nach dem letzten Boss („Vote Day“) und vor jedem neuen Survey kommt ein Funk-Log (antippen = weiter, „Skip story“ überspringt). Im Spiel gibt es kurze Funksprüche. Alle Texte stehen in `config.js` unter `story` und `radio`.
+- **Field Guide (Key Feature):** Manchmal schwimmt oder krabbelt ein echtes Tiefseetier durch die Bahn (Nautilus, Riesenassel, Anglerfisch, Vampirtintenfisch, Dumbo-Oktopus, Yeti-Krabbe; je 2 pro Tauchgang). Ecken-Rahmen zeigen es an. Halte es vor Tritons Nase, bis „PHOTO 100 %“ erreicht ist: Blitz, „NEW SPECIES!“, +30 Coins. Im Field Guide (Titel, Ergebnis-Bildschirm, Taste G) stehen alle Tiere mit echten Fakten; unbekannte sind dunkle Silhouetten. Die Zahl der Arten ist im Story-Finale der Beweis.
 - Testhilfe: `?coins=500` in der Adresse gibt Coins zum Ausprobieren.
 
 ## Anpassen

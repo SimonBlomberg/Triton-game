@@ -55,3 +55,16 @@ Feedback: "think what could give it more depth and make it more fun and implemen
 - Challenges: 3 per dive from `config.js` `challenges`, shown in the briefing, pause and results; counting ones pay the moment they are met (toast), the rest at the end of the dive; stored per survey and dive in the wallet, so each pays once per survey. `21-briefing-challenges.jpg`, `23-results-challenges.jpg`, `24-challenge-toast.jpg`
 - Autopilot at 375×812: dive 1 won (kills + chain done, clean missed), dive 2 won (all three missed: the autopilot ignores power-ups), dive 3 reached the Rig and failed on hull (the autopilot does not dodge; earlier it won with hull 1). Shield check: hull stayed 3 after "Shield popped". No console errors.
 - Not checked: hand play, whether the power-up detour feels worth it, challenge balance.
+
+## 2026-12-05: story and the Field Guide
+
+Feedback: wants a storyline so the player is invested, and a key feature that sets it apart; go through ideas and pick the best.
+
+Ideas weighed (story): (A) save the seabed before a council vote vs. an illegal mining company, (B) find a lost research vessel's black box, (C) Triton's own log as an AI learning about the sea. Picked A: it explains every system already built (scans = maps as evidence, robots = the company's miners, bosses = its flagship machines, Survey 2 = the backup fleet) and fits nautum's ocean-exploration mission.
+Ideas weighed (key feature): Field Guide (photograph real species), sonar-ping darkness at depth, a shareable "survey map" card, a charged sonar-pulse ability, a rare-find bonus target. Picked the Field Guide: it is unusual for an arcade shooter (the most valuable thing on screen is an animal you must not shoot), it teaches real biology, it gives a collection goal across runs, it feeds the story's evidence, and it reuses the one-finger steering.
+
+- Story: radio-log scene (chapters intro, dive1, dive2, end, survey in `config.js` `story`), drawn portraits for Lea, Hollowmark and Triton, tap to advance, Skip story. In-play radio calls (`radio`): first sighting, boss arrival per boss, boss down, new species. `27-story-prologue.jpg`, `31-story-vote-day.jpg`
+- Field Guide: 6 species models built in Blender (`build_sp_*`), 2 per dive; 75 % chance per pass, unlogged ones first. The nose-camera cone (3 m wide, 28 m ahead) fills the photo in 0.9 s; corner brackets and "UNKNOWN LIFE · PHOTO" mark them. First photo +30 coins, a repeat +5. Saved in the wallet (`log`). Field Guide screen with the 3D models in cards, silhouettes for unknown ones, from the title (G) and results. `26-title-field-guide.jpg`, `28-photo-cone.jpg`, `29-new-species.jpg`, `30-field-guide.jpg`
+- Also: task rows show a jammed target in red instead of an overlapping JAMMED label.
+- Checked at 375×812: title → prologue (5 lines) → briefing → play; steering into the cone logged the nautilus (radio + toast + guide 2/6); autopilot dive 1 → results → "DAY 2" chapter; dive 3 with hull kept up logged dumbo + yeti, won → "VOTE DAY" (4 species in the line) → results → "SURVEY 2" chapter → briefing. No console errors from these runs.
+- Not checked: hand play, whether the story text is read or skipped, whether the photo cone is too easy.

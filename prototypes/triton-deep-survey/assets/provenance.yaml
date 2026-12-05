@@ -159,3 +159,33 @@
   tool: "Blender 5.3 headless, tools/blender/build_assets.py"
   model: claude-opus-5-5
   date: 2026-12-05
+- path: assets/models/spnautilus.glb
+  origin: code
+  tool: "Blender 5.3 headless, tools/blender/build_assets.py"
+  model: claude-opus-5-5
+  date: 2026-12-05
+- path: assets/models/spisopod.glb
+  origin: code
+  tool: "Blender 5.3 headless, tools/blender/build_assets.py"
+  model: claude-opus-5-5
+  date: 2026-12-05
+- path: assets/models/spangler.glb
+  origin: code
+  tool: "Blender 5.3 headless, tools/blender/build_assets.py"
+  model: claude-opus-5-5
+  date: 2026-12-05
+- path: assets/models/spvampire.glb
+  origin: code
+  tool: "Blender 5.3 headless, tools/blender/build_assets.py"
+  model: claude-opus-5-5
+  date: 2026-12-05
+- path: assets/models/spdumbo.glb
+  origin: code
+  tool: "Blender 5.3 headless, tools/blender/build_assets.py"
+  model: claude-opus-5-5
+  date: 2026-12-05
+- path: assets/models/spyeti.glb
+  origin: code
+  tool: "Blender 5.3 headless, tools/blender/build_assets.py"
+  model: claude-opus-5-5
+  date: 2026-12-05

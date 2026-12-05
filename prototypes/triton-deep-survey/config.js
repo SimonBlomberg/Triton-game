@@ -128,6 +128,72 @@ window.CONFIG = {
       stat: 'steerSpeed', per: 2.5, max: 3, costs: [25, 60, 110] },
   ],
 
+  // ---- Field Guide: photograph wildlife with Triton's nose camera ----------------------------
+  speciesChance: { value: 0.75, min: 0, max: 1, step: 0.05 },  // chance an animal appears on a pass
+  photoTime: { value: 0.9, min: 0.2, max: 4, step: 0.1 },      // seconds it must stay in the camera cone
+  photoWidth: { value: 3, min: 1, max: 8, step: 0.5 },         // half-width of the camera cone, m
+  photoRange: { value: 28, min: 8, max: 60, step: 1 },         // how far ahead the camera sees, m
+  speciesCoins: { value: 30, min: 0, max: 200, step: 5 },      // first photo of a species
+  speciesRepeatCoins: { value: 5, min: 0, max: 50, step: 1 },  // a species already in the guide
+  speciesHeight: { value: 3.6, min: 1, max: 6, step: 0.1 },    // swimmers above the floor, m
+  speciesSpeed: { value: 1.6, min: 0, max: 6, step: 0.1 },     // swimmers' sideways drift, m/s
+
+  // Real deep-sea animals (not sliders). dive: index in dives; swim: false = lives on the floor.
+  species: [
+    { id: 'nautilus', name: 'Chambered nautilus', latin: 'Nautilus pompilius', dive: 0, depth: '100–700 m', model: 'spnautilus', s: 1.6, swim: true,
+      fact: ['Pumps gas and water in its shell', 'to rise and sink, like a submarine.'] },
+    { id: 'isopod', name: 'Giant isopod', latin: 'Bathynomus giganteus', dive: 0, depth: '170–2,100 m', model: 'spisopod', s: 1.6, swim: false,
+      fact: ['A woodlouse relative the size of a shoe.', 'It can go months without a meal.'] },
+    { id: 'angler', name: 'Deep-sea anglerfish', latin: 'Melanocetus johnsonii', dive: 1, depth: '200–2,000 m', model: 'spangler', s: 1.6, swim: true,
+      fact: ['Females fish with a glowing lure', 'lit by bacteria living inside it.'] },
+    { id: 'vampire', name: 'Vampire squid', latin: 'Vampyroteuthis infernalis', dive: 1, depth: '600–1,200 m', model: 'spvampire', s: 1.7, swim: true,
+      fact: ['Neither squid nor octopus. In danger', 'it turns its webbed cape inside out.'] },
+    { id: 'dumbo', name: 'Dumbo octopus', latin: 'Grimpoteuthis', dive: 2, depth: '1,000–7,000 m', model: 'spdumbo', s: 1.6, swim: true,
+      fact: ['The deepest-living octopus known.', 'It swims by flapping its ear fins.'] },
+    { id: 'yeti', name: 'Yeti crab', latin: 'Kiwa puravida', dive: 2, depth: 'vents, ~1,000 m', model: 'spyeti', s: 1.6, swim: false,
+      fact: ['Farms bacteria on its hairy arms', 'and waves them to feed its crop.'] },
+  ],
+
+  // ---- Story (not sliders). Each chapter: title and lines [who, text]; who: lea, hm, triton.
+  // {species} species logged, {total} in the guide, {next} next survey, {n} this survey.
+  story: {
+    intro: { title: 'PROLOGUE', lines: [
+      ['lea', 'Triton, this is Lea on the support ship. All systems green. Welcome to the deep.'],
+      ['lea', 'In three days the council votes on protecting this seabed. Nobody has ever mapped it.'],
+      ['hm', 'Hollowmark Mining to all units: strip the field before the vote. No map, no protection.'],
+      ['lea', "That's why their robots are already down there. Scan every site, photograph what lives there. Your data is our evidence."],
+      ['lea', 'Stop their machines if you must, but spare the coral and the mantas. Good luck, Triton.'],
+    ] },
+    dive1: { title: 'DAY 2 · NODULE PLAIN', lines: [
+      ['lea', 'Shelf Edge mapped and {species} of {total} species in the Field Guide. The council is reading it right now.'],
+      ['hm', 'Someone is mapping our claim. Send the Harvester to the Nodule Plain.'],
+      ['lea', '1,000 metres down, with a strong current. Aim your beacons a little upstream.'],
+    ] },
+    dive2: { title: 'DAY 3 · HADAL VENTS', lines: [
+      ['lea', 'The Harvester is scrap. One dive left: the Hadal Vents, 3,000 metres down.'],
+      ['lea', 'Vent animals live nowhere else on Earth. If we can show they are here, the area must be protected.'],
+      ['hm', 'Then nobody will miss them. Deploy the Deep Rig.'],
+    ] },
+    end: { title: 'VOTE DAY', lines: [
+      ['lea', 'Triton... the council just voted. Your maps and {species} species did it: the seabed is protected!'],
+      ['hm', 'Protected on paper. Our backup fleet is already on its way.'],
+      ['lea', "Then we keep watch. Charge up, Triton. Survey {next} starts when you're ready."],
+    ] },
+    survey: { title: 'SURVEY {n}', lines: [
+      ['lea', 'Hollowmark is back, with faster machines. The protected area needs fresh evidence.'],
+      ['lea', 'Field Guide: {species} of {total} species. Something new might still be down there.'],
+    ] },
+  },
+  // Radio calls during a dive: [who, text]
+  radio: {
+    sighting: ['lea', 'Life signs ahead! Line up your nose camera to photograph it.'],
+    queen: ['hm', 'Drill Queen, get that student drone out of my field.'],
+    harvester: ['hm', 'Harvester, crush it and keep digging.'],
+    rig: ['hm', 'Deep Rig online. Nothing leaves the vents.'],
+    bossDown: ['lea', 'Got it! Bring the data home, Triton.'],
+    newSpecies: ['lea', '{name}! That goes straight into the report.'],
+  },
+
   // ---- Challenges: three optional goals per dive (not sliders). n[i] is the number for dive i,
   // + grow per finished survey; coins grow by half per survey. Each is paid once per survey and dive.
   challenges: {
