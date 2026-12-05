@@ -25,13 +25,7 @@ dann exportiere neu nach assets/models/.
 
 ## 2. Prototyp bauen
 
-```
-/prototype Triton – Deep Survey. Nutze design/game-brief.md als Brief (nicht neu erfinden).
-three.js, Hochformat, Touch-Steuerung: ziehen = lenken, halten = Sensor-Bojen abwerfen.
-Lade assets/models/triton.glb sowie rock/vent/coral/nodule.glb.
-Ein Level, 60 Sekunden, Punkte für kartierte Ziele, Abzug für getroffene Korallen.
-```
-Wenn der Brief angezeigt wird: „Build it“.
+Der fertige Bau-Prompt steht in [START-HIER.md](../../START-HIER.md) im Repo-Wurzelordner. Der Brief ist dort schon als freigegeben markiert.
 
 ## 3. Feinschliff, ein Feature pro Sitzung
 
