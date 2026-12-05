@@ -1,0 +1,114 @@
+// PROTOTYPE - NOT FOR PRODUCTION
+// Question: is carpet the targets, shoot the robots, spare the coral a fun task-by-task dive of a few minutes?
+// Date: 2026-12-05
+// Every tuning value lives here, each with value, min, max and step. The game reads them live
+// through tune.<name> (index.html); the tweak panel, an add-on, writes them back here.
+window.CONFIG = {
+  seed: 1, // every gameplay random call reads rng(), seeded from this (or ?seed= in the address)
+  volume: { value: 0.5, min: 0, max: 1, step: 0.05 },
+
+  // ---- Triton --------------------------------------------------------------------------
+  cruiseSpeed: { value: 12, min: 4, max: 30, step: 0.5 },      // forward speed, m/s
+  steerSpeed: { value: 15, min: 4, max: 40, step: 0.5 },       // max sideways speed, m/s
+  steerResponse: { value: 10, min: 1, max: 30, step: 0.5 },    // how fast it reaches that speed, 1/s
+  touchSteer: { value: 0.045, min: 0.01, max: 0.2, step: 0.005 }, // metres per logical pixel dragged
+  cruiseHeight: { value: 7, min: 3, max: 14, step: 0.5 },      // height above the floor, m
+  hullMax: { value: 3, min: 1, max: 6, step: 1 },              // hits before the dive fails
+  hitGrace: { value: 1.5, min: 0.2, max: 4, step: 0.1 },       // safe seconds after a hit
+  hitRadius: { value: 1.3, min: 0.5, max: 3, step: 0.1 },      // Triton's hit sphere, m (a little inside the model)
+  pickupRadius: { value: 2.2, min: 0.5, max: 4, step: 0.1 },   // pickups are caught a little outside it, m
+
+  // ---- Beacons (the carpet) ------------------------------------------------------------
+  beaconInterval: { value: 0.11, min: 0.03, max: 0.5, step: 0.01 }, // seconds between beacons while holding
+  beaconStart: { value: 45, min: 5, max: 200, step: 1 },       // beacons at the start of a dive
+  beaconMax: { value: 70, min: 10, max: 300, step: 1 },        // most beacons carried
+  crateBeacons: { value: 18, min: 1, max: 60, step: 1 },       // beacons in one crate
+  sinkSpeed: { value: 16, min: 2, max: 30, step: 0.5 },        // fall speed, m/s
+  beaconCarry: { value: 0.8, min: 0, max: 1, step: 0.05 },    // share of Triton's speed a beacon keeps as it falls
+  scanRadius: { value: 2.6, min: 0.5, max: 5, step: 0.1 },     // mapped disc around a landed beacon, m
+  scanThreshold: { value: 0.6, min: 0.3, max: 1, step: 0.05 }, // share of a target that must be mapped
+  knockRadius: { value: 1.9, min: 0.5, max: 4, step: 0.1 },    // a beacon this close knocks out a floor robot, m
+  coralRadius: { value: 1.3, min: 0.3, max: 3, step: 0.1 },    // a beacon this close to coral hits it, m
+
+  // ---- Sonar gun -----------------------------------------------------------------------
+  fireInterval: { value: 0.32, min: 0.05, max: 1.5, step: 0.01 }, // seconds between shots (auto-fire)
+  shotSpeed: { value: 45, min: 10, max: 120, step: 1 },        // m/s
+  shotRange: { value: 55, min: 10, max: 150, step: 1 },        // m
+  shotRadius: { value: 0.6, min: 0.2, max: 3, step: 0.1 },     // hit distance to a swimmer, m
+
+  // ---- Survey ---------------------------------------------------------------------------
+  stripHalfWidth: { value: 10, min: 6, max: 30, step: 0.5 },   // half the surveyed strip, m
+  laneOffset: { value: 6.5, min: 2, max: 20, step: 0.5 },      // targets sit in three lanes: left, middle, right, m
+  targetSpacing: { value: 9, min: 2, max: 40, step: 1 },       // least gap between targets in one lane, m
+  passLength: { value: 260, min: 80, max: 600, step: 10 },     // one survey pass, m
+  turnTime: { value: 1.4, min: 0.2, max: 4, step: 0.1 },       // seconds of the turn between passes
+  spawnAhead: { value: 75, min: 20, max: 150, step: 5 },       // robots appear this far ahead, m
+
+  // ---- Robots ---------------------------------------------------------------------------
+  droneSpeed: { value: 7, min: 1, max: 25, step: 0.5 },        // drill drone speed toward Triton, m/s
+  droneHoming: { value: 7, min: 0, max: 20, step: 0.5 },       // its sideways dash toward Triton when close, m/s
+  droneDash: { value: 16, min: 2, max: 50, step: 1 },          // it starts the dash this far ahead, m
+  droneWeave: { value: 3.5, min: 0, max: 10, step: 0.5 },      // weave half-width before the dash, m
+  droneWeaveRate: { value: 1.8, min: 0.2, max: 6, step: 0.1 }, // weave speed, rad/s
+  mineHp: { value: 2, min: 1, max: 6, step: 1 },               // shots to pop a mine buoy
+  crawlerSpeed: { value: 1.6, min: 0.2, max: 6, step: 0.1 },   // m/s
+  sentinelReload: { value: 2.6, min: 0.5, max: 8, step: 0.1 }, // seconds between bubbles
+  bubbleSpeed: { value: 11, min: 2, max: 30, step: 0.5 },      // m/s
+  sentinelRange: { value: 45, min: 10, max: 90, step: 1 },     // fires when Triton is this close, m
+
+  // ---- Protected life ---------------------------------------------------------------------
+  mantaSpeed: { value: 3.2, min: 0.5, max: 10, step: 0.1 },    // m/s across the strip
+  mantaHeight: { value: 2.5, min: 0.5, max: 6, step: 0.1 },    // above the floor, m
+
+  // ---- Score ------------------------------------------------------------------------------
+  scoreVent: { value: 100, min: 0, max: 1000, step: 10 },
+  scoreNodules: { value: 150, min: 0, max: 1000, step: 10 },
+  scoreWreck: { value: 250, min: 0, max: 2000, step: 10 },
+  scoreDrone: { value: 30, min: 0, max: 500, step: 5 },
+  scoreMine: { value: 25, min: 0, max: 500, step: 5 },
+  scoreCrawler: { value: 50, min: 0, max: 500, step: 5 },
+  scoreSentinel: { value: 60, min: 0, max: 500, step: 5 },
+  scoreBubble: { value: 5, min: 0, max: 100, step: 1 },
+  penaltyCoral: { value: 40, min: 0, max: 500, step: 5 },      // per beacon that lands on coral
+  penaltyManta: { value: 60, min: 0, max: 500, step: 5 },      // per beacon that strikes a manta
+  chainWindow: { value: 4, min: 0.5, max: 10, step: 0.5 },     // seconds to keep a multiplier going
+  chainMax: { value: 4, min: 1, max: 10, step: 1 },            // highest multiplier
+  starHabitatHits: { value: 2, min: 0, max: 20, step: 1 },     // most coral/manta hits for the 2nd star
+  starBatteryShare: { value: 0.25, min: 0, max: 1, step: 0.05 }, // battery left for the 3rd star (with ≤1 hull lost)
+
+  // ---- Coins (kept between runs, spent in the workshop) ------------------------------------
+  coinScan: { value: 10, min: 0, max: 100, step: 1 },          // per target scanned
+  coinRobot: { value: 2, min: 0, max: 50, step: 1 },           // per robot stopped
+  coinStar: { value: 15, min: 0, max: 200, step: 5 },          // per star at the end of a dive
+
+  // ---- Workshop upgrades (not sliders). Each level adds `per` to `stat`; costs[i] buys level i+1.
+  // stat: scanRadius, beacons (start and bay size), battery (s per dive), hullMax, fireInterval, steerSpeed
+  upgrades: [
+    { id: 'sonar', name: 'Wide sonar', what: 'Each beacon scans a bigger circle', label: 'Scan circle', unit: ' m', dec: 1,
+      stat: 'scanRadius', per: 0.3, max: 4, costs: [40, 80, 140, 220] },
+    { id: 'bay', name: 'Beacon bay', what: 'Carry more beacons', label: 'Beacons', unit: '', dec: 0,
+      stat: 'beacons', per: 12, max: 4, costs: [30, 70, 120, 200] },
+    { id: 'battery', name: 'Battery pack', what: 'More time per dive', label: 'Extra battery', unit: ' s', dec: 0,
+      stat: 'battery', per: 20, max: 4, costs: [30, 70, 120, 200] },
+    { id: 'hull', name: 'Hull plating', what: 'Take one more hit', label: 'Hull', unit: ' hits', dec: 0,
+      stat: 'hullMax', per: 1, max: 2, costs: [90, 200] },
+    { id: 'gun', name: 'Sonar gun', what: 'Fires faster', label: 'Shot every', unit: ' s', dec: 2,
+      stat: 'fireInterval', per: -0.04, max: 4, costs: [35, 75, 130, 210] },
+    { id: 'thrust', name: 'Thrusters', what: 'Steers quicker', label: 'Steer speed', unit: ' m/s', dec: 1,
+      stat: 'steerSpeed', per: 2.5, max: 3, costs: [25, 60, 110] },
+  ],
+
+  // ---- The three dives (counts and numbers per dive; not sliders) -------------------------
+  dives: [
+    { name: 'Shelf Edge', depth: 200, battery: 150, vents: 3, nodules: 2, wrecks: 1, coral: 7, mantas: 2, rocks: 14,
+      current: 0, drones: [1, 3, 4], mines: [0, 2, 3], crawlers: [0, 1, 1], sentinels: [0, 0, 0],
+      crates: 2, batteries: 1, patches: 0, crawlerHp: 1, water: ['#2f7fae', '#0d3a63'], light: 1.0, rays: true, floor: '#b8a47f' },
+    { name: 'Nodule Plain', depth: 1000, battery: 170, vents: 3, nodules: 3, wrecks: 2, coral: 10, mantas: 2, rocks: 18,
+      current: 2.2, drones: [2, 4, 5], mines: [2, 3, 4], crawlers: [1, 2, 2], sentinels: [0, 1, 1],
+      crates: 2, batteries: 1, patches: 1, crawlerHp: 1, water: ['#164f7e', '#06203e'], light: 0.7, rays: false, floor: '#7f7669' },
+    { name: 'Hadal Vents', depth: 3000, battery: 190, vents: 5, nodules: 3, wrecks: 2, coral: 12, mantas: 3, rocks: 20,
+      current: 3.2, drones: [3, 5, 6], mines: [2, 4, 5], crawlers: [1, 2, 3], sentinels: [1, 2, 2],
+      crates: 3, batteries: 1, patches: 1, crawlerHp: 2, water: ['#0a2a4c', '#010811'], light: 0.45, rays: false, floor: '#4b4752' },
+  ],
+  // drones/mines/crawlers/sentinels: how many appear in pass 1, pass 2 and pass 3+.
+};

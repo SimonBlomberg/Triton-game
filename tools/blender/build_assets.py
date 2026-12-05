@@ -46,7 +46,18 @@ COLORS = {
     "vent": (0.22, 0.20, 0.22, 1),
     "coral": (0.95, 0.35, 0.45, 1),
     "nodule": (0.15, 0.13, 0.12, 1),
+    "robot": (0.95, 0.66, 0.08, 1),      # mining robots: industrial yellow
+    "robot_dark": (0.13, 0.13, 0.14, 1),
+    "eye": (1.00, 0.12, 0.08, 1),        # threat red, emissive
+    "rust": (0.42, 0.24, 0.15, 1),
+    "manta": (0.07, 0.12, 0.26, 1),      # nautum logo navy
+    "belly": (0.80, 0.85, 0.90, 1),
+    "beacon": (0.98, 0.85, 0.20, 1),
+    "battery": (0.25, 0.90, 0.45, 1),
+    "patch": (0.98, 0.50, 0.12, 1),
 }
+
+EMISSIVE = {"glow": 2.0, "eye": 3.0, "battery": 1.0}
 
 
 def out_dir():
@@ -65,9 +76,9 @@ def mat(name):
         bsdf = m.node_tree.nodes["Principled BSDF"]
         bsdf.inputs["Base Color"].default_value = COLORS[name]
         bsdf.inputs["Roughness"].default_value = 0.8
-        if name == "glow":
+        if name in EMISSIVE:
             bsdf.inputs["Emission Color"].default_value = COLORS[name]
-            bsdf.inputs["Emission Strength"].default_value = 2.0
+            bsdf.inputs["Emission Strength"].default_value = EMISSIVE[name]
     return m
 
 
@@ -262,6 +273,175 @@ def build_nodule():
     return finish(n, "nodule")
 
 
+def add(op, material, parent, name, scale=None, **kw):
+    """Add a primitive with bpy.ops.mesh.<op>, colour and parent it."""
+    getattr(bpy.ops.mesh, op)(**kw)
+    o = bpy.context.object
+    if scale:
+        o.scale = scale
+    finish(o, material, parent).name = name
+    return o
+
+
+# Robots face -Y in Blender (= +Z in three.js), like Triton; the game turns them.
+
+def build_drill_drone():
+    bpy.ops.mesh.primitive_cylinder_add(vertices=8, radius=0.35, depth=1.4,
+                                        rotation=(math.radians(90), 0, 0))
+    body = finish(bpy.context.object, "robot")
+    body.name = "DrillDrone"
+    add("primitive_cone_add", "robot_dark", body, "Drill", vertices=8, radius1=0.35, radius2=0.0,
+        depth=0.8, rotation=(math.radians(90), 0, 0), location=(0, -1.1, 0))
+    add("primitive_cylinder_add", "robot_dark", body, "Band", vertices=8, radius=0.37, depth=0.12,
+        rotation=(math.radians(90), 0, 0), location=(0, 0.3, 0))
+    for side in (1, -1):
+        add("primitive_cube_add", "robot_dark", body, f"Fin_{side}", scale=(0.5, 0.35, 0.05),
+            size=1, location=(side * 0.55, 0.45, 0))
+    add("primitive_cube_add", "eye", body, "Eye", scale=(0.3, 0.06, 0.08), size=1,
+        location=(0, -0.55, 0.3))
+    return body
+
+
+def build_mine_buoy():
+    bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=1, radius=0.6)
+    core = finish(bpy.context.object, "robot_dark")
+    core.name = "MineBuoy"
+    dirs = [(1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, 1), (0, 0, -1),
+            (0.7, 0.7, 0), (-0.7, -0.7, 0)]
+    for i, (x, y, z) in enumerate(dirs):
+        loc = (x * 0.7, y * 0.7, z * 0.7)
+        rot = (0, 0, 0)
+        if abs(x) > 0.5 or abs(y) > 0.5:
+            yaw = math.atan2(y, x)
+            rot = (0, math.radians(90), yaw)
+        elif z < 0:
+            rot = (math.radians(180), 0, 0)
+        add("primitive_cone_add", "robot", core, f"Spike_{i}", vertices=5, radius1=0.12,
+            radius2=0.0, depth=0.35, location=loc, rotation=rot)
+    add("primitive_ico_sphere_add", "eye", core, "Light", subdivisions=1, radius=0.12,
+        location=(0, 0, 0.62))
+    return core
+
+
+def build_crawler():
+    bpy.ops.mesh.primitive_cube_add(size=1, location=(0, 0, 0.55))
+    body = bpy.context.object
+    body.scale = (1.3, 1.8, 0.6)
+    finish(body, "robot")
+    body.name = "Crawler"
+    for side in (1, -1):
+        add("primitive_cube_add", "robot_dark", body, f"Track_{side}", scale=(0.35, 2.1, 0.45),
+            size=1, location=(side * 0.8, 0, 0.25))
+    add("primitive_cube_add", "robot_dark", body, "Cab", scale=(0.8, 0.6, 0.4), size=1,
+        location=(0, 0.3, 1.05))
+    add("primitive_cube_add", "eye", body, "Eye", scale=(0.6, 0.05, 0.12), size=1,
+        location=(0, 0.0, 1.05))
+    add("primitive_cube_add", "robot", body, "Arm", scale=(0.25, 0.9, 0.25), size=1,
+        location=(0, -1.25, 0.75))
+    add("primitive_cylinder_add", "robot_dark", body, "Cutter", vertices=8, radius=0.45, depth=0.5,
+        rotation=(0, math.radians(90), 0), location=(0, -1.75, 0.45))
+    return body
+
+
+def build_sentinel():
+    bpy.ops.mesh.primitive_cylinder_add(vertices=8, radius=0.9, depth=0.35, location=(0, 0, 0.18))
+    base = finish(bpy.context.object, "robot_dark")
+    base.name = "Sentinel"
+    add("primitive_uv_sphere_add", "robot", base, "Dome", segments=8, ring_count=4, radius=0.6,
+        location=(0, 0, 0.45))
+    add("primitive_cylinder_add", "robot_dark", base, "Barrel", vertices=6, radius=0.12, depth=1.0,
+        location=(0, 0, 1.25))
+    add("primitive_cylinder_add", "eye", base, "Muzzle", vertices=6, radius=0.14, depth=0.08,
+        location=(0, 0, 1.78))
+    for i in range(3):
+        a = 2 * math.pi * i / 3
+        add("primitive_cube_add", "robot", base, f"Leg_{i}", scale=(0.25, 0.7, 0.12), size=1,
+            location=(math.cos(a) * 0.95, math.sin(a) * 0.95, 0.06), rotation=(0, 0, a + math.pi / 2))
+    return base
+
+
+def build_manta():
+    # Logo-like outline, seen from above: pointed wing tips curling back, small tail.
+    outline = [(0, -0.9), (0.55, -0.55), (1.6, 0.05), (1.75, 0.35), (1.3, 0.25),
+               (0.45, 0.45), (0.12, 0.75), (0, 0.6), (-0.12, 0.75), (-0.45, 0.45),
+               (-1.3, 0.25), (-1.75, 0.35), (-1.6, 0.05), (-0.55, -0.55)]
+    top = [(x, y, 0.12 if abs(x) < 0.5 else 0.03) for x, y in outline]
+    bot = [(x, y, -0.06) for x, y in outline]
+    k = len(outline)
+    faces = [tuple(range(k)), tuple(range(2 * k - 1, k - 1, -1))]
+    faces += [(i, (i + 1) % k, k + (i + 1) % k, k + i) for i in range(k)]
+    m = finish(mesh_object("Manta", top + bot, faces), "manta")
+    # belly on the underside, slightly smaller
+    bverts = [(x * 0.7, y * 0.7, -0.065) for x, y in outline]
+    me = mesh_object("Belly", bverts, [tuple(range(k - 1, -1, -1))])
+    finish(me, "belly", m)
+    add("primitive_cone_add", "manta", m, "Tail", vertices=4, radius1=0.05, radius2=0.0,
+        depth=1.1, rotation=(math.radians(-90), 0, 0), location=(0, 1.2, 0))
+    return m
+
+
+def build_wreck():
+    bpy.ops.mesh.primitive_cube_add(size=1, location=(0, 0, 0.7))
+    hull = bpy.context.object
+    hull.scale = (2.2, 6.0, 1.4)
+    hull.rotation_euler = (0, math.radians(14), math.radians(8))
+    finish(hull, "rust")
+    hull.name = "Wreck"
+    add("primitive_cone_add", "rust", hull, "Bow", vertices=4, radius1=1.6, radius2=0.0, depth=2.0,
+        rotation=(math.radians(90), 0, math.radians(45)), location=(0.2, -4.0, 0.9))
+    add("primitive_cube_add", "robot_dark", hull, "Cabin", scale=(1.4, 1.6, 1.0), size=1,
+        location=(0.4, 1.4, 1.9))
+    add("primitive_cylinder_add", "rust", hull, "Mast", vertices=5, radius=0.1, depth=3.2,
+        location=(0.6, -1.2, 2.6), rotation=(math.radians(25), math.radians(15), 0))
+    add("primitive_cube_add", "rust", hull, "Debris", scale=(1.0, 1.2, 0.4), size=1,
+        location=(2.4, 3.6, 0.2), rotation=(0, 0, math.radians(30)))
+    return hull
+
+
+def build_beacon():
+    bpy.ops.mesh.primitive_cylinder_add(vertices=6, radius=0.14, depth=0.4)
+    b = finish(bpy.context.object, "beacon")
+    b.name = "Beacon"
+    add("primitive_cone_add", "robot_dark", b, "Tip", vertices=6, radius1=0.14, radius2=0.0,
+        depth=0.2, location=(0, 0, -0.3), rotation=(math.radians(180), 0, 0))
+    add("primitive_cylinder_add", "glow", b, "Lamp", vertices=6, radius=0.08, depth=0.08,
+        location=(0, 0, 0.24))
+    return b
+
+
+def build_crate():
+    bpy.ops.mesh.primitive_cube_add(size=0.9)
+    c = finish(bpy.context.object, "beacon")
+    c.name = "Crate"
+    for z in (-0.25, 0.25):
+        add("primitive_cube_add", "robot_dark", c, f"Band_{z}", scale=(0.95, 0.95, 0.12), size=1,
+            location=(0, 0, z))
+    add("primitive_cylinder_add", "glow", c, "Lamp", vertices=6, radius=0.12, depth=0.06,
+        location=(0, 0, 0.47))
+    return c
+
+
+def build_battery():
+    bpy.ops.mesh.primitive_cylinder_add(vertices=8, radius=0.3, depth=0.8)
+    b = finish(bpy.context.object, "battery")
+    b.name = "Battery"
+    add("primitive_cylinder_add", "robot_dark", b, "Cap", vertices=8, radius=0.31, depth=0.15,
+        location=(0, 0, -0.35))
+    add("primitive_cylinder_add", "robot_dark", b, "Pole", vertices=6, radius=0.1, depth=0.12,
+        location=(0, 0, 0.46))
+    return b
+
+
+def build_hull_patch():
+    bpy.ops.mesh.primitive_cylinder_add(vertices=6, radius=0.5, depth=0.14,
+                                        rotation=(math.radians(90), 0, 0))
+    p = finish(bpy.context.object, "hull")
+    p.name = "HullPatch"
+    add("primitive_cube_add", "patch", p, "BarH", scale=(0.6, 0.18, 0.16), size=1)
+    add("primitive_cube_add", "patch", p, "BarV", scale=(0.16, 0.18, 0.6), size=1)
+    return p
+
+
 def export(root, folder):
     bpy.ops.object.select_all(action="DESELECT")
     root.select_set(True)
@@ -278,12 +458,15 @@ def main():
     folder = out_dir()
     os.makedirs(folder, exist_ok=True)
     clear_scene()
-    builders = (build_triton, build_rock, build_vent, build_coral, build_nodule)
+    builders = (build_triton, build_rock, build_vent, build_coral, build_nodule,
+                build_drill_drone, build_mine_buoy, build_crawler, build_sentinel,
+                build_manta, build_wreck, build_beacon, build_crate, build_battery,
+                build_hull_patch)
     written = []
     for i, build in enumerate(builders):
         root = build()
         written.append(export(root, folder))
-        root.location.x = i * 5  # spread out for viewing in the UI
+        root.location.x = i * 6  # spread out for viewing in the UI
     print("Exported:", *written, sep="\n  ")
 
 
