@@ -1,6 +1,6 @@
 <!doctype html>
 <!-- PROTOTYPE - NOT FOR PRODUCTION -->
-<!-- Question: is carpet the targets, shoot the robots, spare the coral a fun task-by-task dive of a few minutes? -->
+<!-- Question: is flying Triton freely over an open seafloor map (scan the targets, shoot the roaming robots, spare the coral) a fun level of a few minutes? -->
 <!-- Date: 2026-12-05 -->
 <html lang="en">
 <head>
@@ -27,9 +27,9 @@
 { "imports": { "three": "./vendor/three.module.js", "three/addons/": "./vendor/addons/" } }
 </script>
 <script type="module">
-// Triton – Deep Survey. Survey passes over a low-poly deep-sea floor: carpet the scan targets
-// with beacons, shoot the mining robots, spare the coral and mantas. A dive ends when every
-// scan task is done. Built on the one-shot starter: fixed step, clock hook, window.game,
+// Triton – Deep Survey. Fly Triton freely over an open low-poly seafloor map: carpet the scan
+// targets with beacons, shoot the roaming mining robots, spare the coral and mantas. A level
+// starts with the descent and ends when every scan task (and its boss) is done. Built on the one-shot starter: fixed step, clock hook, window.game,
 // scenes play and figures.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -90,7 +90,8 @@ function roundRect(x, y, w, h, r, fill, stroke) {
   if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = 2; ctx.stroke(); }
 }
 
-// ---- Input: keys by position (event.code), touch/mouse drag to steer, hold to drop -------
+// ---- Input: keys by position (event.code); touch or mouse: a steering stick, FIRE, BEACON, SPEED ----
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const down = new Set(), hit = new Set();
 const pressed = code => hit.has(code); // true for one step after the key goes down
 addEventListener('keydown', e => {
@@ -99,21 +100,33 @@ addEventListener('keydown', e => {
   if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
 });
 addEventListener('keyup', e => down.delete(e.code));
-addEventListener('blur', () => { down.clear(); pointer.down = false; });
-const pointer = { down: false, x: 0, dx: 0, id: null };
+// touch roles: a pointer id each (null = not held); the stick remembers where the finger went down
+const touch = { stick: null, fire: null, beacon: null, thr: null, thrK: 0.5, used: false };
+addEventListener('blur', () => { down.clear(); touch.stick = null; touch.fire = touch.beacon = touch.thr = null; });
 function logical(e) {
   const r = canvas.getBoundingClientRect();
   return { x: (e.clientX - r.left) / r.width * W, y: (e.clientY - r.top) / r.height * H };
 }
 const PAUSE_BTN = { x: W - 58, y: 70, r: 34 };
+const fireBtn = () => ({ x: W - 118, y: H - 196, r: 80 });
+const beaconBtn = () => ({ x: W - 282, y: H - 104, r: 58 });
+const thrBar = () => ({ x: W - 56, y0: H - 600, y1: H - 330 });
+const near = (p, b, pad = 0) => Math.hypot(p.x - b.x, p.y - b.y) < b.r + pad;
+function setThrottle(y) { const b = thrBar(); touch.thrK = clamp((b.y1 - y) / (b.y1 - b.y0), 0, 1); }
 let ui = [], uiHit = null; // buttons drawn this frame; the one tapped, for one step
 canvas.addEventListener('pointerdown', e => {
   startAudio(); e.preventDefault();
   const p = logical(e);
+  if (e.pointerType === 'touch') touch.used = true;
   if (scene === 'play') {
-    if (Math.hypot(p.x - PAUSE_BTN.x, p.y - PAUSE_BTN.y) < PAUSE_BTN.r + 10) { hit.add('KeyP'); return; }
-    pointer.down = true; pointer.x = p.x; pointer.id = e.pointerId;
-    canvas.setPointerCapture(e.pointerId);
+    if (near(p, PAUSE_BTN, 10)) { hit.add('KeyP'); return; }
+    if (state.descent > 0 || state.winT > 0) { hit.add('Enter'); return; } // a tap skips the descent
+    const id = e.pointerId, tb = thrBar();
+    canvas.setPointerCapture(id);
+    if (near(p, fireBtn(), 14)) touch.fire = id;
+    else if (near(p, beaconBtn(), 14)) touch.beacon = id;
+    else if (Math.abs(p.x - tb.x) < 52 && p.y > tb.y0 - 30 && p.y < tb.y1 + 30) { touch.thr = id; setThrottle(p.y); }
+    else if (!touch.stick) touch.stick = { id, ox: p.x, oy: p.y, x: p.x, y: p.y };
   } else if (scene === 'pause') hit.add('KeyP');
   else {
     const b = ui.find(q => p.x >= q.x && p.x <= q.x + q.w && p.y >= q.y && p.y <= q.y + q.h);
@@ -121,11 +134,16 @@ canvas.addEventListener('pointerdown', e => {
   }
 });
 canvas.addEventListener('pointermove', e => {
-  if (!pointer.down || e.pointerId !== pointer.id) return;
-  const p = logical(e); pointer.dx += p.x - pointer.x; pointer.x = p.x;
+  const p = logical(e);
+  if (touch.stick && touch.stick.id === e.pointerId) { touch.stick.x = p.x; touch.stick.y = p.y; }
+  if (touch.thr === e.pointerId) setThrottle(p.y);
 });
 for (const ev of ['pointerup', 'pointercancel']) canvas.addEventListener(ev, e => {
-  if (e.pointerId === pointer.id) pointer.down = false;
+  const id = e.pointerId;
+  if (touch.stick && touch.stick.id === id) touch.stick = null;
+  if (touch.fire === id) touch.fire = null;
+  if (touch.beacon === id) touch.beacon = null;
+  if (touch.thr === id) touch.thr = null;
 });
 addEventListener('contextmenu', e => e.preventDefault());
 
@@ -204,6 +222,9 @@ const G = {
   bubble: new THREE.IcosahedronGeometry(0.5, 0),
   power: new THREE.OctahedronGeometry(0.75, 0),
   blob: new THREE.CircleGeometry(1, 18).rotateX(-Math.PI / 2),
+  post: new THREE.CylinderGeometry(0.12, 0.12, 3, 6).translate(0, 1.5, 0),
+  tip: new THREE.SphereGeometry(0.28, 8, 6),
+  hatch: new THREE.CylinderGeometry(1, 1, 0.25, 16),
   tether: new THREE.CylinderGeometry(0.035, 0.035, 1, 4).translate(0, 0.5, 0),
   flagPole: new THREE.CylinderGeometry(0.06, 0.06, 3, 5).translate(0, 1.5, 0),
   flag: new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(
@@ -219,7 +240,8 @@ const M = {
     const r = g.createRadialGradient(32, 32, 0, 32, 32, 32); r.addColorStop(0, 'rgba(0,0,0,0.55)'); r.addColorStop(1, 'rgba(0,0,0,0)');
     g.fillStyle = r; g.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(c); })(),
     transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4 }),
-  tether: new THREE.MeshBasicMaterial({ color: 0x23272d }),
+  post: new THREE.MeshStandardMaterial({ color: 0x3a3f46, flatShading: true }),
+  tip: new THREE.MeshBasicMaterial({ color: 0xffa040 }),
   pole: new THREE.MeshStandardMaterial({ color: 0xd8dde3, flatShading: true }),
   flag: new THREE.MeshBasicMaterial({ color: 0xffd23a, side: THREE.DoubleSide }),
 };
@@ -288,13 +310,29 @@ for (let i = 0; i < 6; i++) {
   m.rotation.z = 0.35; rays.push(m); world3.add(m);
 }
 
-// ---- The dive: floor, targets, life, robots ---------------------------------------------
-let dive = null;          // the built dive: group, floor painting, coverage grid
+// ---- The level: an open seafloor map with a mission area, scan targets, life and robots ---------
+let dive = null;          // the built level: group, floor painting, coverage grid, map half-size M
 let targets = [], corals = [], mantas = [], enemies = [], falling = [], landed = [], shots = [],
-  bubbles = [], pickups = [], powers = [], critters = [], rings = [], pops = [], plan = [];
-let triton, tritonBlob;
-const PX = 6, CELL = 0.5;  // floor texture pixels per metre, coverage cell size in metres
+  bubbles = [], pickups = [], powers = [], critters = [], rings = [], pops = [], colliders = [], respawns = [];
+let triton, tritonBlob, wings = [];
+const PX = 4, CELL = 0.5;  // floor texture pixels per metre, coverage cell size in metres
 
+// The floor's height: gentle bumps, rising outside the mission area
+function floorAt(x, z) {
+  if (!dive) return 0;
+  const out = Math.max(0, Math.max(Math.abs(x), Math.abs(z)) - dive.M - 6);
+  return (Math.sin(x * 0.9 + z * 0.37) + Math.sin(z * 0.53 - x * 0.31)) * 0.18 + out * 0.3;
+}
+// A model scaled to a width and height in metres (rocks, chimneys)
+const sizeCache = {};
+function sized(name, w, h, d = w) {
+  if (!sizeCache[name]) {
+    tpl[name].updateMatrixWorld(true);
+    sizeCache[name] = new THREE.Box3().setFromObject(tpl[name]).getSize(new THREE.Vector3());
+  }
+  const s = sizeCache[name], o = tpl[name].clone(true);
+  o.scale.set(w / s.x, h / s.y, d / s.z); return o;
+}
 function clearDive() {
   if (!dive) return;
   world3.remove(dive.group);
@@ -302,116 +340,150 @@ function clearDive() {
   for (const r of rings) r.mesh.material.dispose();
   dive = null;
 }
+// The water from the surface (k = 0) down to this level's depth (k = 1)
+const SURFACE = { water: ['#4aa8d8', '#1f6fa3'], light: 1.25 };
+function setWater(D, k) {
+  const c0 = new THREE.Color(SURFACE.water[0]).lerp(new THREE.Color(D.water[0]), k);
+  const c1 = new THREE.Color(SURFACE.water[1]).lerp(new THREE.Color(D.water[1]), k);
+  const g = bgCanvas.getContext('2d'), gr = g.createLinearGradient(0, 0, 0, 256);
+  gr.addColorStop(0, '#' + c0.getHexString()); gr.addColorStop(1, '#' + c1.getHexString());
+  g.fillStyle = gr; g.fillRect(0, 0, 4, 256); bgTex.needsUpdate = true;
+  world3.fog.color.copy(c0.clone().lerp(c1, 0.55));
+  const light = SURFACE.light + (D.light - SURFACE.light) * k;
+  world3.fog.near = 22; world3.fog.far = 70 + 95 * light;
+  hemi.intensity = 0.45 + 1.0 * light; sun.intensity = 0.4 + 1.3 * light;
+  for (const r of rays) r.visible = D.rays || k < 0.55;
+}
 
 function buildDive(i) {
   clearDive();
-  seed = ((Number(params.get('seed')) || CONFIG.seed) + i * 7919) | 0;
-  const D = CONFIG.dives[i];
-  const HALF = tune.stripHalfWidth, LEN = tune.passLength;
-  const FW = 2 * HALF + 34, zNear = 30, zFar = -(LEN + 70), Lp = zNear - zFar, zc = (zNear + zFar) / 2;
+  seed = ((Number(params.get('seed')) || CONFIG.seed) + i * 7919 + state.survey * 104729) | 0;
+  const D = CONFIG.levels[i], MH = D.size, FW = 2 * (MH + tune.mapMargin);
   const group = new THREE.Group();
+  dive = { D, i, M: MH, FW, group }; // floorAt reads dive.M from here on
   // Floor: gently bumpy, flat-shaded, painted on a canvas so beacons can colour it
-  const floorGeo = new THREE.PlaneGeometry(FW, Lp, Math.round(FW / 2.5), Math.round(Lp / 2.5)).rotateX(-Math.PI / 2);
+  const seg = Math.round(FW / 3);
+  const floorGeo = new THREE.PlaneGeometry(FW, FW, seg, seg).rotateX(-Math.PI / 2);
   const pa = floorGeo.attributes.position;
-  for (let k = 0; k < pa.count; k++) {
-    const x = pa.getX(k), z = pa.getZ(k);
-    const edge = Math.max(0, Math.abs(x) - HALF - 2) * 0.35;
-    pa.setY(k, (Math.sin(x * 0.9 + z * 0.37) + Math.sin(z * 0.53 - x * 0.31)) * 0.18 + rr(-0.12, 0.12) + edge);
-  }
+  for (let k = 0; k < pa.count; k++) pa.setY(k, floorAt(pa.getX(k), pa.getZ(k)) + rr(-0.1, 0.1));
   floorGeo.computeVertexNormals();
-  const TW = Math.round(FW * PX), TH = Math.round(Lp * PX);
-  const fc = document.createElement('canvas'); fc.width = TW; fc.height = TH;
+  const TW = Math.round(FW * PX);
+  const fc = document.createElement('canvas'); fc.width = fc.height = TW;
   const f = fc.getContext('2d');
-  f.fillStyle = D.floor; f.fillRect(0, 0, TW, TH);
-  const base = new THREE.Color(D.floor);
-  for (let k = 0; k < 260; k++) { // sediment blotches
+  f.fillStyle = D.floor; f.fillRect(0, 0, TW, TW);
+  const base = new THREE.Color(D.floor), area = FW * FW / 2000;
+  for (let k = 0; k < 40 * area; k++) { // sediment blotches
     const c = base.clone().offsetHSL(0, rr(-0.03, 0.03), rr(-0.07, 0.05));
     f.fillStyle = '#' + c.getHexString(); f.globalAlpha = 0.5;
-    f.beginPath(); f.ellipse(rr(0, TW), rr(0, TH), rr(10, 50), rr(6, 30), rr(0, 3), 0, Math.PI * 2); f.fill();
+    f.beginPath(); f.ellipse(rr(0, TW), rr(0, TW), rr(7, 34), rr(4, 20), rr(0, 3), 0, Math.PI * 2); f.fill();
   }
   f.globalAlpha = 0.18; f.strokeStyle = '#000'; f.lineWidth = 2; // ripples
-  for (let k = 0; k < 90; k++) {
-    const y = rr(0, TH), x = rr(0, TW);
-    f.beginPath(); f.moveTo(x, y); f.quadraticCurveTo(x + 30, y + rr(-8, 8), x + rr(50, 90), y); f.stroke();
+  for (let k = 0; k < 14 * area; k++) {
+    const y = rr(0, TW), x = rr(0, TW);
+    f.beginPath(); f.moveTo(x, y); f.quadraticCurveTo(x + 20, y + rr(-6, 6), x + rr(34, 60), y); f.stroke();
   }
-  f.globalAlpha = 0.35; f.setLineDash([18, 14]); f.strokeStyle = '#ffffff'; f.lineWidth = 3; // strip edges
-  for (const s of [-1, 1]) { const x = (s * (HALF + 1.5) + FW / 2) * PX; f.beginPath(); f.moveTo(x, 0); f.lineTo(x, TH); f.stroke(); }
-  f.setLineDash([]); f.globalAlpha = 1;
+  // outside the mission area the floor is darker; a dashed orange line marks its edge
+  const m0 = (FW / 2 - MH) * PX, mw = 2 * MH * PX;
+  f.globalAlpha = 1; f.fillStyle = 'rgba(0,0,0,0.3)';
+  f.beginPath(); f.rect(0, 0, TW, TW); f.rect(m0, m0, mw, mw); f.fill('evenodd');
+  f.globalAlpha = 0.6; f.setLineDash([24, 18]); f.strokeStyle = '#ffb347'; f.lineWidth = 5;
+  f.strokeRect(m0, m0, mw, mw); f.setLineDash([]); f.globalAlpha = 1;
   const floorTex = new THREE.CanvasTexture(fc); floorTex.colorSpace = THREE.SRGBColorSpace;
   floorTex.anisotropy = 4;
   const floor = new THREE.Mesh(floorGeo, new THREE.MeshStandardMaterial({ map: floorTex, roughness: 1, flatShading: true }));
-  floor.position.z = zc; group.add(floor);
-  const covW = Math.ceil(FW / CELL), covH = Math.ceil(Lp / CELL);
-  dive = { D, i, group, floorTex, floorGeo, f, FW, zFar, Lp, TW, TH, covW, covH, cov: new Uint8Array(covW * covH),
-    HALF, LEN, flashT: 0 };
+  group.add(floor);
+  const covW = Math.ceil(FW / CELL);
+  Object.assign(dive, { floorTex, floorGeo, f, TW, covW, cov: new Uint8Array(covW * covW), texDirty: false, texT: 0 });
 
-  // Targets: the scan tasks. The first one sits alone, straight ahead.
   targets = []; corals = []; mantas = []; enemies = []; falling = []; landed = []; shots = [];
-  bubbles = []; pickups = []; powers = []; critters = []; pops = []; plan = [];
-  const spots = [];
+  bubbles = []; pickups = []; powers = []; critters = []; pops = []; colliders = []; respawns = [];
+  const spots = [], SX = 0, SZ = MH - 34; // where the descent ends
+  dive.start = { x: SX, z: SZ };
   const free = (x, z, d) => spots.every(s => Math.hypot(s.x - x, s.z - z) > d + s.r);
-  function spot(r, zMin, zMax, sep = 4, xm = HALF - r * 0.4) {
-    for (let k = 0; k < 80; k++) {
-      const x = rr(-xm, xm), z = rr(zMax, zMin);
+  // a free place in the mission area, away from the start
+  function spot(r, sep = 4, ok = null, away = 30) {
+    const lim = MH - r - 4;
+    for (let k = 0; k < 300; k++) {
+      const x = rr(-lim, lim), z = rr(-lim, lim);
+      if (ok && !ok(x, z)) continue;
+      if (Math.hypot(x - SX, z - SZ) < away + r) continue;
       if (free(x, z, r + sep)) { spots.push({ x, z, r }); return { x, z }; }
     }
-    const x = rr(-xm, xm), z = rr(zMax, zMin); spots.push({ x, z, r }); return { x, z };
+    const x = rr(-lim, lim), z = rr(-lim, lim * 0.5); spots.push({ x, z, r }); return { x, z };
   }
+  function rock(x, z, w, h, solid = true) {
+    const o = sized('rock', w, h); o.position.set(x, floorAt(x, z) - h * 0.12, z); o.rotation.y = rr(0, 6.3); group.add(o);
+    if (solid) colliders.push({ x, z, r: w * 0.45, h: h * 0.85 });
+  }
+  // The layout's big features first
+  if (D.layout === 'canyon') { // two rock walls along the map, with a few gaps
+    const cw = D.canyon, gaps = [rr(-MH * 0.6, -MH * 0.2), rr(MH * 0.1, MH * 0.4)];
+    for (const s of [-1, 1]) for (let z = -MH - 12; z < MH + 12; z += 6.5) {
+      if (gaps.some(g => Math.abs(z - g * s) < 7)) continue;
+      const w = rr(8, 12), h = rr(11, 17), x = s * (cw + w * 0.4 + rr(0, 2));
+      rock(x, z, w, h); spots.push({ x, z, r: w * 0.55 });
+    }
+  }
+  for (let k = 0; k < (D.chimneys || 0); k++) { // black smokers: tall chimneys to weave between
+    const w = rr(2.6, 4.2), h = rr(7, 15), p = spot(w * 0.6, 5, null, 22);
+    const o = sized('vent', w, h); o.position.set(p.x, floorAt(p.x, p.z) - 0.3, p.z); o.rotation.y = rr(0, 6.3); group.add(o);
+    colliders.push({ x: p.x, z: p.z, r: w * 0.42, h: h * 0.95 });
+  }
+  for (let k = 0; k < D.boulders; k++) { const w = rr(5, 9), p = spot(w * 0.5, 4, null, 25); rock(p.x, p.z, w, rr(3.5, 7)); }
+
+  // Targets: the scan tasks. On the first level the first one sits straight ahead.
   const kinds = [];
   for (let k = 0; k < D.vents; k++) kinds.push('vent');
   for (let k = 0; k < D.nodules; k++) kinds.push('nodules');
   for (let k = 0; k < D.wrecks; k++) kinds.push('wreck');
+  const canyon = D.layout === 'canyon' ? D.canyon : 0;
   kinds.forEach((kind, n) => {
     const r = kind === 'vent' ? 2.4 : kind === 'nodules' ? 3.4 : 4.6;
     let p;
-    if (n === 0) { p = { x: 0, z: -40 }; spots.push({ ...p, r }); }
-    else { // three lanes: two targets close in z but in different lanes need two passes
-      for (let k = 0; k < 120 && !p; k++) {
-        const lane = [-1, 0, 1][Math.floor(rng() * 3)];
-        const x = Math.max(-HALF + r * 0.5, Math.min(HALF - r * 0.5, lane * tune.laneOffset + rr(-1, 1)));
-        const z = rr(-(LEN - 18), -70);
-        if (free(x, z, r + 2) && spots.every(q => Math.abs(q.x - x) > 3 || Math.abs(q.z - z) > tune.targetSpacing + r + q.r)) p = { x, z };
-      }
-      if (!p) p = { x: rr(-HALF + r, HALF - r), z: rr(-(LEN - 18), -70) };
-      spots.push({ ...p, r });
-    }
+    if (n === 0 && i === 0) { p = { x: SX, z: MH - 84 }; spots.push({ ...p, r }); } // ~50 m ahead of where the descent ends
+    else if (canyon) p = spot(r, tune.targetSpacing, n % 2 ? x => Math.abs(x) < canyon - r - 1 : x => Math.abs(x) > canyon + 14, 40);
+    else p = spot(r, tune.targetSpacing, null, n === 0 ? 30 : 40);
     addTarget(kind, p.x, p.z, r, group);
   });
-  // Coral patches beside targets (never beside the first), some in the open
+  // Coral patches beside targets, some in the open (a reef has many)
   for (let k = 0; k < D.coral; k++) {
     let p = null;
-    const t = targets.length > 1 ? targets[1 + Math.floor(rng() * (targets.length - 1))] : null;
-    if (t && k % 3 !== 2) {
+    const t = targets[Math.floor(rng() * targets.length)];
+    if (t && k % 3 !== 2 && !(i === 0 && t === targets[0])) {
       for (let a = 0; a < 30 && !p; a++) {
         const ang = rr(0, Math.PI * 2), d = t.r + rr(2.2, 3.6), x = t.x + Math.cos(ang) * d, z = t.z + Math.sin(ang) * d;
-        if (Math.abs(x) < HALF - 1 && free(x, z, 1.6) && z < -55) { p = { x, z }; spots.push({ x, z, r: 1.8 }); }
+        if (free(x, z, 1.6)) { p = { x, z }; spots.push({ x, z, r: 1.8 }); }
       }
     }
-    if (!p) p = spot(1.8, -60, -(LEN - 10), 2);
+    if (!p) p = spot(1.8, 2, null, 20);
     const n = 3 + Math.floor(rng() * 3);
     for (let c = 0; c < n; c++) {
       const a = rr(0, Math.PI * 2), d = c === 0 ? 0 : rr(0.6, 1.6);
-      const o = make('coral', rr(0.9, 1.4));
-      o.position.set(p.x + Math.cos(a) * d, 0, p.z + Math.sin(a) * d); o.rotation.y = rr(0, 6.3);
-      group.add(o); corals.push({ x: o.position.x, z: o.position.z, obj: o, flash: 0 });
+      const o = make('coral', rr(0.9, 1.4)), x = p.x + Math.cos(a) * d, z = p.z + Math.sin(a) * d;
+      o.position.set(x, floorAt(x, z), z); o.rotation.y = rr(0, 6.3);
+      group.add(o); corals.push({ x, z, obj: o, flash: 0 });
     }
   }
-  // Rocks: scenery, some lining the strip
+  // Rocks: scenery; the bigger ones are solid
   for (let k = 0; k < D.rocks; k++) {
-    let x, z;
-    if (k % 2 === 0) { x = (rng() < 0.5 ? -1 : 1) * rr(HALF + 3, HALF + 9); z = rr(20, -(LEN + 40)); }
-    else { const p = spot(1.5, -15, -(LEN + 20), 1.5); x = p.x; z = p.z; }
-    const o = make('rock', rr(0.6, 1.5)); o.position.set(x, -0.2, z); o.rotation.set(rr(0, 1), rr(0, 6), 0);
-    group.add(o);
+    const p = spot(1.5, 1.5, null, 12), w = rr(1.2, 3.2), h = rr(0.8, 2.6);
+    rock(p.x, p.z, w, h, h > 1.6);
   }
-  // Mantas: protected, gliding across the strip
+  // Mantas: protected, gliding in wide circles
   for (let k = 0; k < D.mantas; k++) {
-    const o = make('manta', 1.15); const dir = rng() < 0.5 ? -1 : 1;
-    const m = { obj: o, x: rr(-HALF, HALF), z: rr(-90, -(LEN - 30)), dir, ph: rr(0, 6), flash: 0, flee: 0 };
-    o.position.set(m.x, tune.mantaHeight, m.z); group.add(o); mantas.push(m);
+    const o = make('manta', 1.15), c = spot(4, 2, null, 20);
+    const m = { obj: o, cx: c.x, cz: c.z, R: rr(8, 18), ang: rr(0, 6.3), dir: rng() < 0.5 ? -1 : 1, h: tune.mantaHeight + rr(0, 4),
+      ph: rr(0, 6), flash: 0, flee: 0, x: c.x, y: 0, z: c.z };
+    group.add(o); mantas.push(m);
   }
-  // Triton and its shadow
-  triton = make('triton', 1); group.add(triton);
+  // Mission area posts: small orange lights along its edge
+  for (let s = -MH; s <= MH; s += 14) for (const [x, z] of [[s, -MH], [s, MH], [-MH, s], [MH, s]]) {
+    const post = new THREE.Mesh(G.post, M.post), tip = new THREE.Mesh(G.tip, M.tip);
+    post.position.set(x, floorAt(x, z), z); tip.position.set(x, floorAt(x, z) + 3.1, z); group.add(post, tip);
+  }
+  // Triton, its moving wings and its shadow
+  triton = make('triton', 1); triton.rotation.order = 'YXZ';
+  wings = rigWings(triton); group.add(triton);
   tritonBlob = new THREE.Mesh(G.blob, M.blob); tritonBlob.scale.set(1.6, 1, 3.0); group.add(tritonBlob);
   // Effects pools
   rings.length = 0;
@@ -420,13 +492,6 @@ function buildDive(i) {
     rings.push({ mesh, t: 0, life: 0, size: 1 });
   }
   world3.add(group);
-  // Water look for this depth
-  const g = bgCanvas.getContext('2d'), gr = g.createLinearGradient(0, 0, 0, 256);
-  gr.addColorStop(0, D.water[0]); gr.addColorStop(1, D.water[1]);
-  g.fillStyle = gr; g.fillRect(0, 0, 4, 256); bgTex.needsUpdate = true;
-  const fogC = new THREE.Color(D.water[0]).lerp(new THREE.Color(D.water[1]), 0.55);
-  world3.fog.color.copy(fogC); world3.fog.near = 25; world3.fog.far = 70 + 85 * D.light;
-  hemi.intensity = 0.45 + 1.0 * D.light; sun.intensity = 0.4 + 1.3 * D.light;
   const glow = D.light < 0.6;
   for (let k = 0; k < SNOW; k++) {
     const c = glow && k % 3 === 0 ? [0.35, 1, 0.95] : glow && k % 7 === 0 ? [0.7, 0.5, 1] : [0.85, 0.9, 0.95];
@@ -434,163 +499,385 @@ function buildDive(i) {
   }
   sGeo.attributes.color.needsUpdate = true;
   snow.material.size = glow ? 0.24 : 0.16;
-  for (const r of rays) r.visible = D.rays;
+  setWater(D, 0);
 }
+// Wings and tail stabilisers turn about their roots, so they can tilt as Triton climbs, dives and turns
+function rigWings(t) {
+  t.updateMatrixWorld(true);
+  const out = [];
+  for (const name of ['Wing_L', 'Wing_R', 'Stab_L', 'Stab_R']) {
+    const o = t.getObjectByName(name); if (!o || !o.parent) continue;
+    const box = new THREE.Box3().setFromObject(o), c = box.getCenter(new THREE.Vector3());
+    const rootX = Math.abs(box.min.x) < Math.abs(box.max.x) ? box.min.x : box.max.x;
+    const pivot = new THREE.Object3D(); o.parent.add(pivot);
+    pivot.position.copy(o.parent.worldToLocal(new THREE.Vector3(rootX, c.y, c.z)));
+    pivot.updateMatrixWorld(true); pivot.attach(o);
+    out.push({ pivot, side: c.x > 0 ? 1 : -1, stab: name.startsWith('Stab') });
+  }
+  return out;
+}
+const insideRock = (x, z, pad = 0) => colliders.some(c => Math.hypot(c.x - x, c.z - z) < c.r + pad);
 
 function addTarget(kind, x, z, r, group) {
-  const t = { kind, x, z, r, scanned: false, jammed: false, frac: 0, prog: 0, dirty: true, pts: [], objs: [], label: '' };
+  const t = { kind, x, z, r, scanned: false, jammed: false, frac: 0, prog: 0, dirty: true, pts: [], objs: [], crawler: null };
+  const y = floorAt(x, z);
   if (kind === 'vent') {
-    const o = make('vent', 1.25); o.position.set(x, -0.1, z); o.rotation.y = rr(0, 6); group.add(o); t.objs.push(o);
+    const o = make('vent', 1.25); o.position.set(x, y - 0.1, z); o.rotation.y = rr(0, 6); group.add(o); t.objs.push(o);
     for (let k = 0; k < 2; k++) {
       const s = make('vent', rr(0.45, 0.7)); const a = rr(0, 6.3);
-      s.position.set(x + Math.cos(a) * 1.4, -0.1, z + Math.sin(a) * 1.4); group.add(s); t.objs.push(s);
+      s.position.set(x + Math.cos(a) * 1.4, y - 0.1, z + Math.sin(a) * 1.4); group.add(s); t.objs.push(s);
     }
   } else if (kind === 'nodules') {
     for (let k = 0; k < 16; k++) {
       const a = rr(0, 6.3), d = Math.sqrt(rng()) * r * 0.9;
-      const o = make('nodule', rr(1.4, 2.4)); o.position.set(x + Math.cos(a) * d, 0, z + Math.sin(a) * d);
+      const o = make('nodule', rr(1.4, 2.4)); o.position.set(x + Math.cos(a) * d, y, z + Math.sin(a) * d);
       o.rotation.set(rr(0, 3), rr(0, 6), 0); group.add(o); t.objs.push(o);
     }
   } else {
-    const o = make('wreck', 0.75); o.position.set(x, -0.4, z); o.rotation.y = rr(-0.6, 0.6); group.add(o); t.objs.push(o);
+    const o = make('wreck', 0.75); o.position.set(x, y - 0.4, z); o.rotation.y = rr(-0.6, 0.6); group.add(o); t.objs.push(o);
   }
   for (let dx = -r; dx <= r; dx += 1) for (let dz = -r; dz <= r; dz += 1)
     if (dx * dx + dz * dz <= r * r) t.pts.push([x + dx, z + dz]);
   const ring = new THREE.Mesh(G.thinRing, new THREE.MeshBasicMaterial({ color: 0xffd23a, transparent: true,
     opacity: 0.8, depthWrite: false }));
-  ring.scale.setScalar(r + 0.6); ring.position.set(x, 0.35, z); group.add(ring); t.ring = ring;
+  ring.scale.setScalar(r + 0.6); ring.position.set(x, y + 0.35, z); group.add(ring); t.ring = ring;
   targets.push(t);
 }
 
-// Coverage: the floor texture shows it, the grid counts it
-function paint(x, z, r) {
-  const d = dive, [px, py] = [(x + d.FW / 2) * PX, (z - d.zFar) / d.Lp * d.TH];
-  d.f.fillStyle = 'rgba(40, 235, 215, 0.33)';
-  d.f.beginPath(); d.f.arc(px, py, r * PX, 0, Math.PI * 2); d.f.fill();
-  d.f.strokeStyle = 'rgba(160, 255, 245, 0.55)'; d.f.lineWidth = 1.5;
-  d.f.beginPath(); d.f.arc(px, py, r * PX, 0, Math.PI * 2); d.f.stroke();
-  d.floorTex.needsUpdate = true;
+// Coverage: the floor texture shows it, the grid counts it. erase: a crawler drills it away.
+function paint(x, z, r, erase = false) {
+  const d = dive, px = (x + d.FW / 2) * PX, py = (z + d.FW / 2) * PX;
+  d.f.beginPath(); d.f.arc(px, py, r * PX, 0, Math.PI * 2);
+  if (erase) { d.f.fillStyle = d.D.floor; d.f.fill(); }
+  else {
+    d.f.fillStyle = 'rgba(40, 235, 215, 0.33)'; d.f.fill();
+    d.f.strokeStyle = 'rgba(160, 255, 245, 0.55)'; d.f.lineWidth = 1.5; d.f.stroke();
+  }
+  d.texDirty = true;
   const c0 = Math.floor((x - r + d.FW / 2) / CELL), c1 = Math.floor((x + r + d.FW / 2) / CELL);
-  const r0 = Math.floor((z - r - d.zFar) / CELL), r1 = Math.floor((z + r - d.zFar) / CELL);
+  const r0 = Math.floor((z - r + d.FW / 2) / CELL), r1 = Math.floor((z + r + d.FW / 2) / CELL);
   for (let cz = r0; cz <= r1; cz++) for (let cx = c0; cx <= c1; cx++) {
-    if (cx < 0 || cz < 0 || cx >= d.covW || cz >= d.covH) continue;
-    const wx = (cx + 0.5) * CELL - d.FW / 2, wz = (cz + 0.5) * CELL + d.zFar;
-    if ((wx - x) ** 2 + (wz - z) ** 2 <= r * r) d.cov[cz * d.covW + cx] = 1;
+    if (cx < 0 || cz < 0 || cx >= d.covW || cz >= d.covW) continue;
+    const wx = (cx + 0.5) * CELL - d.FW / 2, wz = (cz + 0.5) * CELL - d.FW / 2;
+    if ((wx - x) ** 2 + (wz - z) ** 2 <= r * r) d.cov[cz * d.covW + cx] = erase ? 0 : 1;
   }
 }
 function covered(x, z) {
-  const d = dive, cx = Math.floor((x + d.FW / 2) / CELL), cz = Math.floor((z - d.zFar) / CELL);
-  return cx >= 0 && cz >= 0 && cx < d.covW && cz < d.covH && d.cov[cz * d.covW + cx] === 1;
+  const d = dive, cx = Math.floor((x + d.FW / 2) / CELL), cz = Math.floor((z + d.FW / 2) / CELL);
+  return cx >= 0 && cz >= 0 && cx < d.covW && cz < d.covW && d.cov[cz * d.covW + cx] === 1;
 }
 
-// ---- Robots -----------------------------------------------------------------------------
-const ROBOT = {
-  drone: { model: 'drilldrone', s: 1.05, r: 1.0, air: true, name: 'Drill drone' },
-  mine: { model: 'minebuoy', s: 1.15, r: 1.0, air: true, name: 'Mine buoy' },
-  crawler: { model: 'crawler', s: 0.9, r: 1.6, air: false, name: 'Mining crawler' },
-  sentinel: { model: 'sentinel', s: 1.1, r: 1.2, air: false, name: 'Sentinel turret' },
-};
-function spawnRobot(kind, x, z, extra = {}) {
-  const R = ROBOT[kind], o = make(R.model, R.s);
-  const e = { kind, obj: o, x, z, y: R.air ? tune.cruiseHeight : 0, hp: 1, t: rng() * 6, cd: rr(0.5, 1.5),
-    hitT: 0, ...extra };
-  if (kind === 'mine') {
-    e.hp = tune.mineHp; e.baseY = tune.cruiseHeight + rr(-1, 1);
-    e.tether = new THREE.Mesh(G.tether, M.tether); dive.group.add(e.tether);
+// ---- Triton's heading: yaw 0 looks down -z; pitch > 0 is nose up -------------------------------
+function fwd() {
+  const cp = Math.cos(state.pitch);
+  return { x: -Math.sin(state.yaw) * cp, y: Math.sin(state.pitch), z: -Math.cos(state.yaw) * cp };
+}
+// Ease a body's velocity toward a point at a speed; returns the distance to it
+function steer(o, tx, ty, tz, sp, k, dt) {
+  const dx = tx - o.x, dy = ty - o.y, dz = tz - o.z, L = Math.hypot(dx, dy, dz) || 1, a = Math.min(1, k * dt);
+  o.vx += (dx / L * sp - o.vx) * a; o.vy += (dy / L * sp - o.vy) * a; o.vz += (dz / L * sp - o.vz) * a;
+  return L;
+}
+// Push a body out of the solid rocks and chimneys it flies into; true when it hit one
+function pushOut(o, rad) {
+  let hitIt = false;
+  for (const c of colliders) {
+    if (o.y > c.h + rad) continue;
+    const dx = o.x - c.x, dz = o.z - c.z, d = Math.hypot(dx, dz), min = c.r + rad;
+    if (d < min && d > 0.001) { o.x = c.x + dx / d * min; o.z = c.z + dz / d * min; hitIt = true; }
   }
-  if (kind === 'crawler') e.hp = dive.D.crawlerHp;
-  if (threat() >= tune.armorAt) { if (kind === 'drone') { e.hp = 2; e.armored = true; } if (kind === 'mine') e.hp++; }
-  o.position.set(x, e.y, z); dive.group.add(o); enemies.push(e);
+  return hitIt;
+}
+
+// ---- Robots: each kind patrols the map and has its own way to hunt Triton ----------------------
+// drone: patrols, spots Triton, chases, stops to aim (red eye) and dashes: dodge, then shoot it.
+// mine: drifts; arms when Triton comes close and homes in; shot, it blasts everything near it.
+// crawler: drives over the floor to an unscanned target and drills the scan away; flees when hit.
+// sentinel: walks the floor and fires bursts of bubbles at Triton.
+// Only the sonar gun hurts them.
+const ROBOT = {
+  drone: { model: 'drilldrone', s: 1.05, r: 1.1, air: true, cy: 0, name: 'Drill drone' },
+  mine: { model: 'minebuoy', s: 1.15, r: 1.1, air: true, cy: 0, name: 'Mine buoy' },
+  crawler: { model: 'crawler', s: 1.0, r: 1.7, air: false, cy: 1.0, name: 'Mining crawler' },
+  sentinel: { model: 'sentinel', s: 1.2, r: 1.5, air: false, cy: 1.6, name: 'Sentinel walker' },
+};
+function wanderPoint(e, R = 28) {
+  const lim = dive.M - 6;
+  return { x: clamp(e.hx + rr(-R, R), -lim, lim), z: clamp(e.hz + rr(-R, R), -lim, lim),
+    y: ROBOT[e.kind].air ? rr(tune.minAlt + 3, tune.ceiling - 6) : 0 };
+}
+function spawnRobot(kind, x, z, extra = {}) {
+  const R = ROBOT[kind], o = make(R.model, R.s), th = threat();
+  o.rotation.order = 'YXZ';
+  const e = { kind, obj: o, x, z, y: R.air ? rr(5, 14) : floorAt(x, z), vx: 0, vy: 0, vz: 0, hx: x, hz: z,
+    mode: kind === 'crawler' ? 'seek' : 'patrol', mt: 0, t: rng() * 6, cd: rr(1, 3), hitT: 0, alert: 0, burst: 0, bt: 0,
+    target: null, idle: kind === 'crawler' ? rr(0.5, 1.5) * tune.crawlerIdle : 0, ...extra };
+  e.hp = { drone: 1, mine: tune.mineHp, crawler: dive.D.crawlerHp, sentinel: tune.sentinelHp }[kind];
+  if (th >= tune.armorAt) { if (kind === 'drone') { e.hp = 2; e.armored = true; } else e.hp++; }
+  e.hpMax = e.hp; e.wp = wanderPoint(e);
+  o.position.set(e.x, e.y, e.z); dive.group.add(o); enemies.push(e);
   events.push({ type: 'spawn', kind });
   return e;
 }
-function removeRobot(e) {
-  e.dead = true; dive.group.remove(e.obj); if (e.tether) dive.group.remove(e.tether);
+function removeRobot(e) { e.dead = true; dive.group.remove(e.obj); if (e.target) { e.target.dirty = true; e.target.crawler = null; } }
+function alertRobot(e) {
+  if (e.kind === 'drone' && e.mode === 'patrol') { e.mode = 'chase'; e.alert = 1.2; tone(880, 0.08, 'square', 0.05, 300); }
+  if (e.kind === 'sentinel' || e.kind === 'mine') e.alert = Math.max(e.alert, 0.8);
+}
+function damageRobot(e, n, x, y, z, how = 'gun') {
+  if (e.dead) return;
+  e.hp -= n; e.hitT = 0.15; burst(x, y, z, 6, 0x9ff7ff, 4);
+  if (e.hp <= 0) { killRobot(e, how); return; }
+  alertRobot(e);
+  if (e.kind === 'crawler') { // it stops drilling and runs
+    if (e.target) { e.target.dirty = true; e.target.crawler = null; e.target = null; }
+    e.mode = 'flee'; e.mt = 2.5; e.wp = wanderPoint(e, 25);
+  }
 }
 function killRobot(e, how) {
   removeRobot(e);
-  const R = ROBOT[e.kind];
-  burst(e.x, e.y + (R.air ? 0 : 1), e.z, 40, 0xffb030, 9, 1);
-  burst(e.x, e.y + (R.air ? 0 : 1), e.z, 18, 0xff3a20, 5, 2);
+  const R = ROBOT[e.kind], y = e.y + R.cy;
+  burst(e.x, y, e.z, 40, 0xffb030, 9, 1); burst(e.x, y, e.z, 18, 0xff3a20, 5, 2);
   sfx.kill(); state.kills++;
   const pts = { drone: tune.scoreDrone, mine: tune.scoreMine, crawler: tune.scoreCrawler, sentinel: tune.scoreSentinel }[e.kind];
-  award(pts, e.x, e.y + 1.5, e.z, R.name);
-  earn(tune.coinRobot * state.mult, e.x, e.y + 3.2, e.z); // a chain multiplies coins too
-  if (rng() < tune.powerChance) dropPower(e.x, e.z);
-  if (e.kind === 'crawler' && e.target) { e.target.dirty = true; }
+  award(pts, e.x, y + 1.5, e.z, R.name);
+  earn(tune.coinRobot * state.mult, e.x, y + 3.2, e.z); // a chain multiplies coins too
+  if (rng() < tune.powerChance) dropPower(e.x, Math.max(y, 4), e.z);
+  if (e.kind === 'mine') blast(e.x, e.y, e.z, e);
   events.push({ type: 'kill', kind: e.kind, how });
 }
+// A mine's blast: hurts Triton when close, and every robot near it
+function blast(x, y, z, src) {
+  burst(x, y, z, 60, 0xffd23a, 13, 1); burst(x, y, z, 30, 0xff5a30, 8); boom(0.6, 700);
+  state.shake = Math.max(state.shake, 0.35);
+  if (Math.hypot(x - state.x, y - state.y, z - state.z) < tune.mineBlast) hurt(state.x, state.y, state.z);
+  for (const o of enemies) {
+    if (o === src || o.dead) continue;
+    if (Math.hypot(o.x - x, o.y + ROBOT[o.kind].cy - y, o.z - z) < tune.mineBlast + ROBOT[o.kind].r) damageRobot(o, 2, o.x, o.y + ROBOT[o.kind].cy, o.z, 'blast');
+  }
+  if (state.boss && Math.hypot(state.boss.x - x, state.boss.z - z) < tune.mineBlast + 3) bossHit(2);
+}
+function updateRobots(dt) {
+  const th = threat(), P = { x: state.x, y: state.y, z: state.z };
+  for (const e of enemies) {
+    if (e.dead) continue;
+    e.t += dt; if (e.hitT > 0) e.hitT -= dt; if (e.alert > 0) e.alert -= dt;
+    const R = ROBOT[e.kind], d = Math.hypot(e.x - P.x, e.y + R.cy - P.y, e.z - P.z);
+    if (e.kind === 'drone') {
+      if (e.mode === 'patrol') {
+        if (steer(e, e.wp.x, e.wp.y, e.wp.z, tune.dronePatrol * th, 1.5, dt) < 3) e.wp = wanderPoint(e);
+        if (d < tune.aggroRange) alertRobot(e);
+      } else if (e.mode === 'chase') {
+        steer(e, P.x, P.y, P.z, tune.droneSpeed * th, 2.2, dt);
+        if (d < tune.droneDash) { e.mode = 'wind'; e.mt = tune.droneWind; tone(440, tune.droneWind, 'sawtooth', 0.05, 500); }
+        else if (d > tune.aggroRange * 2.2 && !e.hunt) { e.mode = 'patrol'; e.hx = e.x; e.hz = e.z; e.wp = wanderPoint(e); }
+      } else if (e.mode === 'wind') { // stops and aims: the red eye glows
+        const k = Math.exp(-5 * dt); e.vx *= k; e.vy *= k; e.vz *= k;
+        if ((e.mt -= dt) <= 0) {
+          const L = d || 1, sp = tune.droneDashSpeed * Math.sqrt(th);
+          e.vx = (P.x - e.x) / L * sp; e.vy = (P.y - e.y) / L * sp; e.vz = (P.z - e.z) / L * sp;
+          e.mode = 'dash'; e.mt = tune.droneDashTime; boom(0.15, 1600);
+        }
+      } else if (e.mode === 'dash') { if ((e.mt -= dt) <= 0) { e.mode = 'recover'; e.mt = 1.4; } }
+      else { const k = Math.exp(-1.5 * dt); e.vx *= k; e.vy *= k; e.vz *= k; if ((e.mt -= dt) <= 0) e.mode = 'chase'; }
+    } else if (e.kind === 'mine') {
+      if (e.mode === 'patrol') {
+        if (steer(e, e.wp.x, e.wp.y, e.wp.z, tune.minePatrol, 0.6, dt) < 2) e.wp = wanderPoint(e, 18);
+        if (d < tune.mineArm) { e.mode = 'armed'; e.alert = 1; tone(1200, 0.1, 'square', 0.06); }
+      } else {
+        steer(e, P.x, P.y, P.z, tune.mineHome * th, 1.2, dt);
+        if ((e.cd -= dt) <= 0) { e.cd = clamp(d / tune.mineArm, 0.15, 1) * 0.6; tone(1400, 0.05, 'square', 0.04); }
+        if (d > tune.mineArm * 2) e.mode = 'patrol';
+      }
+    } else if (e.kind === 'crawler') {
+      if (e.mode === 'seek' && e.idle > 0) { // first it roams a while
+        e.idle -= dt;
+        if (steer(e, e.wp.x, e.y, e.wp.z, tune.crawlerSpeed * 0.6, 3, dt) < 2) e.wp = wanderPoint(e);
+      } else if (e.mode === 'seek') {
+        if (!e.target || e.target.scanned) {
+          e.target = null;
+          const open = targets.filter(t => !t.scanned && !t.crawler);
+          if (open.length && rng() < 0.8) e.target = open.sort((a, b) => Math.hypot(a.x - e.x, a.z - e.z) - Math.hypot(b.x - e.x, b.z - e.z))[0];
+        }
+        const g = e.target || e.wp;
+        if (steer(e, g.x, e.y, g.z, tune.crawlerSpeed * th, 3, dt) < (e.target ? 1 : 2)) {
+          if (e.target && !e.target.crawler) { e.mode = 'drill'; e.target.crawler = e; e.target.dirty = true; e.cd = tune.crawlerDrill; sfx.jam(); }
+          else { e.target = null; e.wp = wanderPoint(e); }
+        }
+      } else if (e.mode === 'drill') { // sits on the target and drills the scan away
+        e.vx = e.vz = 0;
+        if ((e.cd -= dt) <= 0) {
+          e.cd = tune.crawlerDrill;
+          const t = e.target, a = rr(0, 6.3), r = rr(0, t.r * 0.8);
+          paint(t.x + Math.cos(a) * r, t.z + Math.sin(a) * r, 1.6, true); t.dirty = true;
+          burst(e.x, e.y + 0.5, e.z, 10, 0x9a8a70, 4, 2);
+        }
+        if (!e.target || e.target.scanned) { e.mode = 'seek'; e.target = null; }
+      } else { // flee, then look for work again
+        const g = e.wp; steer(e, g.x, e.y, g.z, tune.crawlerSpeed * 2 * th, 3, dt);
+        if ((e.mt -= dt) <= 0) { e.mode = 'seek'; e.wp = wanderPoint(e); }
+      }
+      e.vy = 0;
+    } else if (e.kind === 'sentinel') {
+      if (e.burst > 0) { // stands still while it fires
+        e.vx = e.vz = 0;
+        if ((e.bt -= dt) <= 0) { e.burst--; e.bt = 0.28; fireBubble(e.x, e.y + 2.4, e.z, rr(-1, 1), rr(-0.5, 0.5)); }
+      } else {
+        if (steer(e, e.wp.x, e.y, e.wp.z, tune.sentinelSpeed, 2, dt) < 2) e.wp = wanderPoint(e, 20);
+        if (d < tune.sentinelRange && (e.cd -= dt) <= 0) { e.cd = tune.sentinelReload / th; e.burst = tune.sentinelBurst; e.bt = 0.4; e.alert = 0.8; }
+      }
+      e.vy = 0;
+    }
+    e.x += e.vx * dt; e.y += e.vy * dt; e.z += e.vz * dt;
+    const lim = dive.M + 12; e.x = clamp(e.x, -lim, lim); e.z = clamp(e.z, -lim, lim);
+    if (R.air) e.y = clamp(e.y, floorAt(e.x, e.z) + tune.minAlt + 0.5, tune.ceiling);
+    else e.y = floorAt(e.x, e.z);
+    pushOut(e, R.r * 0.8);
+    // pose
+    const moving = Math.hypot(e.vx, e.vz) > 0.3, face = e.mode === 'wind' || e.burst > 0 || e.kind === 'mine' ? null : moving ? Math.atan2(e.vx, e.vz) : null;
+    if (e.mode === 'wind' || e.burst > 0) e.obj.rotation.y = Math.atan2(P.x - e.x, P.z - e.z);
+    else if (face !== null) e.obj.rotation.y += (((face - e.obj.rotation.y + Math.PI * 3) % (Math.PI * 2)) - Math.PI) * Math.min(1, 6 * dt);
+    if (e.kind === 'drone') e.obj.rotation.z += dt * (e.mode === 'dash' ? 20 : e.mode === 'wind' ? 14 : 6);
+    if (e.kind === 'mine') e.obj.rotation.y += dt * (e.mode === 'armed' ? 3 : 0.8);
+    const bob = R.air ? Math.sin(e.t * 2.2) * 0.3 : e.kind === 'crawler' ? Math.abs(Math.sin(e.t * 10)) * 0.06 : 0;
+    e.obj.position.set(e.x, e.y + bob, e.z);
+    const pulse = e.hitT > 0 ? 1.25 : e.mode === 'wind' ? 1 + Math.abs(Math.sin(e.t * 30)) * 0.15 : 1;
+    e.obj.scale.setScalar(R.s * pulse * (e.armored ? 1.25 : 1));
+    // touching Triton
+    if (R.air && d < tune.hitRadius + R.r) {
+      if (e.kind === 'mine') { removeRobot(e); blast(e.x, e.y, e.z, e); }
+      else { killRobotQuiet(e); hurt(state.x, state.y, state.z); }
+      if (scene !== 'play') return;
+    }
+  }
+  enemies = enemies.filter(e => !e.dead);
+}
+function killRobotQuiet(e) { removeRobot(e); burst(e.x, e.y, e.z, 40, 0xffb030, 8); }
 
-// ---- Power-ups: a stopped robot may leave one floating at Triton's height; fly through it ----
+// ---- Power-ups: a stopped robot may leave one floating where it was; fly through it -------------
 const POWER = {
   triple: { name: 'Triple shot', what: 'Three shots at once', color: 0xff9a3a, css: '#ff9a3a', letter: '3' },
   shield: { name: 'Bubble shield', what: 'Blocks the next hit', color: 0x7fb2ff, css: '#7fb2ff', letter: 'S' },
   sonar: { name: 'Mega sonar', what: 'Beacons scan a bigger circle', color: 0xd07fff, css: '#d07fff', letter: 'M' },
 };
-function dropPower(x, z, kind) {
+function dropPower(x, y, z, kind) {
   const keys = Object.keys(POWER);
   kind = kind || keys[Math.floor(rng() * keys.length)];
   const P = POWER[kind], grp = new THREE.Group();
   const core = new THREE.Mesh(G.power, new THREE.MeshStandardMaterial({ color: P.color, emissive: P.color, emissiveIntensity: 0.8, flatShading: true }));
   const halo = new THREE.Mesh(G.thinRing, new THREE.MeshBasicMaterial({ color: P.color, transparent: true, opacity: 0.8, side: THREE.DoubleSide, fog: false }));
   halo.scale.setScalar(1.4); halo.rotation.x = Math.PI / 2; grp.add(core, halo);
-  const x2 = Math.max(-dive.HALF + 1, Math.min(dive.HALF - 1, x));
-  grp.position.set(x2, tune.cruiseHeight, z); dive.group.add(grp);
-  powers.push({ kind, obj: grp, core, halo, x: x2, z, t: 0, life: tune.powerLife });
+  y = clamp(y, tune.minAlt + 2, tune.ceiling - 2);
+  grp.position.set(x, y, z); dive.group.add(grp);
+  powers.push({ kind, obj: grp, core, halo, x, y, z, t: 0, life: tune.powerLife });
   events.push({ type: 'power-drop', kind });
 }
 function updatePowers(dt) {
-  const h = tune.cruiseHeight;
   for (const k in state.pw) if (state.pw[k] > 0) state.pw[k] -= dt;
   for (const p of powers) {
     p.t += dt; p.life -= dt;
-    p.obj.position.y = h + Math.sin(p.t * 3) * 0.3; p.core.rotation.y += dt * 3; p.halo.rotation.z += dt * 2;
+    p.obj.position.y = p.y + Math.sin(p.t * 3) * 0.3; p.core.rotation.y += dt * 3; p.halo.rotation.z += dt * 2;
+    p.halo.lookAt(camera.position);
     p.obj.visible = p.life > 2 || Math.sin(p.t * 20) > 0; // blinks before it fades
-    if (Math.hypot(p.x - state.x, p.z - state.z) < tune.pickupRadius + 0.6) {
+    if (Math.hypot(p.x - state.x, p.y - state.y, p.z - state.z) < tune.pickupRadius + 0.8) {
       p.dead = true; const P = POWER[p.kind];
       state.pw[p.kind] = p.kind === 'shield' ? tune.shieldTime : tune.powerTime; state.powers++;
-      burst(p.x, h, p.z, 40, P.color, 7); tone(520, 0.08, 'triangle', 0.1, 400); tone(780, 0.12, 'triangle', 0.1, 400, 0.08);
-      pops.push({ x: p.x, y: h + 1.8, z: p.z, text: P.name + '!', sub: P.what, color: P.css, t: 0 });
+      burst(p.x, p.y, p.z, 40, P.color, 7); tone(520, 0.08, 'triangle', 0.1, 400); tone(780, 0.12, 'triangle', 0.1, 400, 0.08);
+      pops.push({ x: p.x, y: p.y + 1.8, z: p.z, text: P.name + '!', sub: P.what, color: P.css, t: 0 });
       events.push({ type: 'power', kind: p.kind });
-    } else if (p.life <= 0 || p.z > state.z + 20) p.dead = true;
+    } else if (p.life <= 0) p.dead = true;
     if (p.dead) dive.group.remove(p.obj);
   }
   powers = powers.filter(p => !p.dead);
 }
 const scanR = () => stat.scanRadius * (state.pw.sonar > 0 ? tune.powerSonarScale : 1);
 
-// ---- Field Guide: real deep-sea animals to photograph with the nose camera ---------------------
-// One may appear on a pass; keeping it in the camera cone ahead (photoWidth × photoRange) for
-// photoTime logs it. Logged species are kept in the wallet and shown in the Field Guide.
-const logged = id => !!wallet.log[id];
-function spawnCritter() {
-  const here = CONFIG.species.filter(s => s.dive === state.dive), fresh = here.filter(s => !logged(s.id));
-  const pool = fresh.length ? fresh : here; if (!pool.length) return;
-  const sp = pool[Math.floor(rng() * pool.length)], HALF = dive.HALF;
-  const obj = make(sp.model, sp.s), c = { sp, obj, x: rr(-HALF + 3, HALF - 3), z: rr(-(dive.LEN - 50), -70),
-    y: sp.swim ? tune.speciesHeight : 0, dir: rng() < 0.5 ? -1 : 1, t: rr(0, 6), prog: 0, done: false };
-  obj.position.set(c.x, c.y, c.z); dive.group.add(obj); critters.push(c);
-  events.push({ type: 'critter', id: sp.id });
+// ---- Pickups: crates, battery cells and hull patches float around the map and come back later ----
+function placePickup(kind) {
+  const lim = dive.M - 8; let x = 0, z = 0;
+  for (let a = 0; a < 40; a++) { x = rr(-lim, lim); z = rr(-lim, lim); if (!insideRock(x, z, 2)) break; }
+  const model = { crate: 'crate', battery: 'battery', patch: 'hullpatch' }[kind];
+  const o = make(model, kind === 'crate' ? 1.3 : 1.4), y = rr(4, 11);
+  const p = { kind, obj: o, x, y, z, t: rr(0, 6) };
+  o.position.set(x, y, z); dive.group.add(o); pickups.push(p);
 }
-function inCone(c) { const ahead = state.z - c.z; return ahead > 2 && ahead < tune.photoRange && Math.abs(c.x - state.x) < tune.photoWidth; }
+function updatePickups(dt) {
+  for (const p of pickups) {
+    p.t += dt; p.obj.position.y = p.y + Math.sin(p.t * 2) * 0.35; p.obj.rotation.y += dt * 1.5;
+    if (Math.hypot(p.x - state.x, p.y - state.y, p.z - state.z) < tune.pickupRadius) {
+      p.dead = true; dive.group.remove(p.obj); sfx.pickup(); burst(p.x, p.y, p.z, 24, 0xfff1a0, 5);
+      let label = '';
+      if (p.kind === 'crate') { state.beacons = Math.min(stat.beaconMax, state.beacons + tune.crateBeacons); label = `+${tune.crateBeacons} beacons`; }
+      if (p.kind === 'battery') { state.battery = Math.min(state.batteryMax, state.battery + tune.batteryCell); label = `+${tune.batteryCell} s battery`; }
+      if (p.kind === 'patch') { state.hull = Math.min(stat.hullMax, state.hull + 1); label = 'Hull patched'; }
+      pops.push({ x: p.x, y: p.y + 1.5, z: p.z, text: label, sub: '', color: '#bff7ff', t: 0 });
+      respawns.push({ kind: p.kind, t: tune.pickupRespawn });
+      events.push({ type: 'pickup', kind: p.kind });
+    }
+  }
+  pickups = pickups.filter(p => !p.dead);
+  for (const r of respawns) if ((r.t -= dt) <= 0) { r.dead = true; placePickup(r.kind); }
+  respawns = respawns.filter(r => !r.dead);
+}
+
+// ---- Mantas: protected; they glide in circles and flee when a beacon hits them -----------------
+function updateMantas(dt) {
+  for (const m of mantas) {
+    const sp = tune.mantaSpeed * (m.flee > 0 ? 2.5 : 1);
+    if (m.flee > 0) m.flee -= dt; if (m.flash > 0) m.flash -= dt;
+    m.ang += m.dir * sp / m.R * dt; m.ph += dt * (m.flee > 0 ? 6 : 2.4);
+    m.x = m.cx + Math.cos(m.ang) * m.R; m.z = m.cz + Math.sin(m.ang) * m.R;
+    m.y = floorAt(m.x, m.z) + m.h + Math.sin(m.ph * 0.5) * 0.4;
+    const vx = -Math.sin(m.ang) * m.dir, vz = Math.cos(m.ang) * m.dir;
+    m.obj.position.set(m.x, m.y, m.z);
+    m.obj.rotation.set(Math.sin(m.ph) * 0.12, Math.atan2(vx, vz), Math.sin(m.ph) * 0.25);
+  }
+}
+
+// ---- Field Guide: real deep-sea animals to photograph with the nose camera ---------------------
+// Each level has its own species, roaming the map. Holding one in the camera cone ahead
+// (photoAngle wide, photoRange deep) for photoTime logs it; the log is kept in the wallet.
+const logged = id => !!wallet.log[id];
+function spawnCritters() {
+  const here = CONFIG.species.filter(s => s.level === state.dive);
+  const fresh = here.filter(s => !logged(s.id)), old = here.filter(s => logged(s.id));
+  const pick = [...fresh, ...old].slice(0, dive.D.species);
+  for (const sp of pick) {
+    if (rng() > tune.speciesChance && logged(sp.id)) continue;
+    const lim = dive.M - 12; let x = 0, z = 0;
+    for (let a = 0; a < 40; a++) { x = rr(-lim, lim); z = rr(-lim, lim - 25); if (!insideRock(x, z, 3)) break; }
+    const y = sp.swim ? rr(tune.speciesHeight, tune.speciesHeight + 5) : floorAt(x, z);
+    const obj = make(sp.model, sp.s), c = { sp, obj, x, y, z, hx: x, hz: z, vx: 0, vy: 0, vz: 0, t: rr(0, 6), prog: 0, done: false, wp: null };
+    c.wp = critterPoint(c); obj.position.set(x, y, z); dive.group.add(obj); critters.push(c);
+    events.push({ type: 'critter', id: sp.id });
+  }
+}
+function critterPoint(c) {
+  const lim = dive.M - 8, x = clamp(c.hx + rr(-16, 16), -lim, lim), z = clamp(c.hz + rr(-16, 16), -lim, lim);
+  return { x, z, y: c.sp.swim ? rr(tune.speciesHeight, tune.speciesHeight + 5) : floorAt(x, z) };
+}
+function inCone(c) {
+  const f = fwd(), dx = c.x - state.x, dy = c.y + 0.4 - state.y, dz = c.z - state.z, d = Math.hypot(dx, dy, dz);
+  if (d < 2 || d > tune.photoRange) return false;
+  return (dx * f.x + dy * f.y + dz * f.z) / d > Math.cos(tune.photoAngle * Math.PI / 180);
+}
 function updateCritters(dt) {
-  const HALF = dive.HALF;
   for (const c of critters) {
     c.t += dt;
-    const sp = c.sp.swim ? tune.speciesSpeed : tune.speciesSpeed * 0.25;
-    c.x += c.dir * sp * dt; if (Math.abs(c.x) > HALF - 2) c.dir = -Math.sign(c.x);
+    const sp = c.sp.swim ? tune.speciesSpeed : tune.speciesSpeed * 0.3;
+    if (steer(c, c.wp.x, c.wp.y, c.wp.z, sp, 1, dt) < 1.5) c.wp = critterPoint(c);
+    c.x += c.vx * dt; c.y += c.vy * dt; c.z += c.vz * dt;
+    if (!c.sp.swim) c.y = floorAt(c.x, c.z);
     const bob = c.sp.swim ? Math.sin(c.t * 1.6) * 0.35 : 0;
     c.obj.position.set(c.x, c.y + bob, c.z);
-    c.obj.rotation.y = c.sp.swim ? Math.atan2(c.dir, 0.6) : Math.atan2(c.dir * 0.5, 1);
+    if (Math.hypot(c.vx, c.vz) > 0.1) c.obj.rotation.y = Math.atan2(c.vx, c.vz);
     if (c.sp.id === 'dumbo') c.obj.scale.set(c.sp.s * (1 + Math.sin(c.t * 4) * 0.06), c.sp.s, c.sp.s);
     if (c.done || state.winT > 0) continue;
-    const ahead = state.z - c.z;
-    if (!state.sighted && ahead < tune.photoRange + 25 && ahead > 0 && !logged(c.sp.id)) { state.sighted = true; radio('sighting'); }
+    const d = Math.hypot(c.x - state.x, c.z - state.z);
+    if (!state.sighted && d < tune.photoRange + 18 && !logged(c.sp.id)) { state.sighted = true; radio('sighting'); }
     if (inCone(c)) c.prog += dt / tune.photoTime; else c.prog = Math.max(0, c.prog - dt / tune.photoTime * 0.5);
     if (c.prog >= 1) photograph(c);
-    if (c.z > state.z + 20) { c.dead = true; dive.group.remove(c.obj); }
   }
-  critters = critters.filter(c => !c.dead);
 }
 function photograph(c) {
   c.done = true; c.prog = 1; state.flash = 0.25;
@@ -606,24 +893,25 @@ function photograph(c) {
   }
   events.push({ type: 'photo', id: c.sp.id, first });
 }
-// Brackets around an animal ahead, filling as the camera holds it
+// Brackets around an animal on screen, filling as the camera holds it
 function drawCritters() {
   for (const c of critters) {
-    const s = project(c.x, c.y + 0.6, c.z); if (!s.vis || s.y < 200 || s.y > H - 40) continue;
-    const ahead = state.z - c.z; if (ahead > 90 || ahead < 0) continue;
-    const r = Math.max(26, Math.min(70, 1400 / Math.max(8, ahead))), on = inCone(c);
-    const known = logged(c.sp.id), col = c.done ? '#9fffb0' : on ? '#ffffff' : known ? 'rgba(207,227,239,0.6)' : '#9fffb0';
+    if (c.done) continue;
+    const dist = Math.hypot(c.x - state.x, c.y - state.y, c.z - state.z); if (dist > 75) continue;
+    const s = project(c.x, c.y + 0.6, c.z); if (!s.vis || s.y < 150 || s.y > H - 60 || s.x < 0 || s.x > W) continue;
+    const r = Math.max(26, Math.min(80, 1500 / Math.max(8, dist))), on = inCone(c);
+    const known = logged(c.sp.id), col = on ? '#ffffff' : known ? 'rgba(207,227,239,0.6)' : '#9fffb0';
     ctx.strokeStyle = col; ctx.lineWidth = 3; ctx.lineCap = 'round';
     for (const [sx, sy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
       ctx.beginPath(); ctx.moveTo(s.x + sx * r, s.y + sy * r * 0.55); ctx.lineTo(s.x + sx * r, s.y + sy * r);
       ctx.lineTo(s.x + sx * r * 0.55, s.y + sy * r); ctx.stroke();
     }
-    if (c.prog > 0 && !c.done) {
+    if (c.prog > 0) {
       ctx.lineWidth = 5; ctx.strokeStyle = '#9fffb0';
       ctx.beginPath(); ctx.arc(s.x, s.y, r * 0.75, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.min(1, c.prog)); ctx.stroke();
     }
-    const label = c.done ? '' : c.prog > 0 ? `PHOTO ${Math.floor(c.prog * 100)}%` : known ? c.sp.name : 'UNKNOWN LIFE · PHOTO';
-    if (label) text(label, s.x, s.y - r - 16, 17, col, 'center', '800');
+    const label = c.prog > 0 ? `PHOTO ${Math.floor(c.prog * 100)}%` : known ? c.sp.name : dist > tune.photoRange ? `LIFE · ${Math.round(dist)} m` : 'UNKNOWN LIFE · AIM AT IT';
+    text(label, s.x, s.y - r - 16, 17, col, 'center', '800');
   }
 }
 
@@ -747,7 +1035,7 @@ function drawGuide() {
   text(`${n} of ${CONFIG.species.length} species logged`, W / 2, 96, 30, '#ffffff', 'center', '800');
   text('Your photos are the evidence that protects this seabed', W / 2, 128, 16, '#9fc3d8');
   for (const c of guideLayout()) {
-    const known = logged(c.sp.id), D = CONFIG.dives[c.sp.dive];
+    const known = logged(c.sp.id), D = CONFIG.levels[c.sp.level];
     roundRect(c.x, c.y, c.w, c.h, 18, 'rgba(4,18,42,0.55)', known ? 'rgba(159,255,176,0.6)' : 'rgba(255,255,255,0.12)');
     let y = c.y + c.h * 0.62;
     if (known) {
@@ -781,7 +1069,7 @@ function chState(c) {
     case 'power': return { v: st.powers, n: c.n, ok: st.powers >= c.n };
     case 'clean': return { lost: st.habitatHits > 0, end: true };
     case 'nohit': return { lost: st.hullLost > 0, end: true };
-    case 'quick': return { v: st.pass, n: c.n, lost: st.pass > c.n, end: true };
+    case 'quick': return { v: Math.floor(st.time / 60), n: c.n, lost: st.time > c.n * 60, end: true };
   }
   return {};
 }
@@ -812,27 +1100,101 @@ function challengeRow(c, x, y, w, size = 19) {
 
 // ---- Getting harder: one threat number drives robot speed, reload, armour and boss health ----
 function threat() {
-  const D = dive ? dive.D : CONFIG.dives[0];
-  return D.threat + Math.max(0, state.pass - 1) * tune.threatPerPass + state.survey * tune.threatPerSurvey;
+  const D = dive ? dive.D : CONFIG.levels[0];
+  return D.threat + (state ? state.time / 60 : 0) * tune.threatPerMinute + (state ? state.survey : 0) * tune.threatPerSurvey;
 }
 // A bubble aimed where Triton will be (sentinels and bosses)
-function fireBubble(sx, sy, sz, ox = 0) {
-  const h = tune.cruiseHeight, sp = tune.bubbleSpeed * Math.sqrt(threat());
-  const tt = Math.hypot(state.x - sx, h - sy, state.z - sz) / sp;
-  const tx = state.x + ox, ty = h, tz = state.z - tune.cruiseSpeed * tt;
-  const L = Math.hypot(tx - sx, ty - sy, tz - sz);
+function fireBubble(sx, sy, sz, ox = 0, oy = 0) {
+  const sp = tune.bubbleSpeed * Math.sqrt(threat()), f = fwd(), v = state.spd;
+  const tt = Math.hypot(state.x - sx, state.y - sy, state.z - sz) / sp;
+  const tx = state.x + f.x * v * tt + ox, ty = state.y + f.y * v * tt + oy, tz = state.z + f.z * v * tt;
+  const L = Math.hypot(tx - sx, ty - sy, tz - sz) || 1;
   const o = new THREE.Mesh(G.bubble, M.bubble); o.position.set(sx, sy, sz); dive.group.add(o);
   bubbles.push({ obj: o, x: sx, y: sy, z: sz, vx: (tx - sx) / L * sp, vy: (ty - sy) / L * sp, vz: (tz - sz) / L * sp, life: 6 });
   burst(sx, sy, sz, 8, 0xff8a6a, 3); tone(300, 0.12, 'sine', 0.06, 200);
 }
+function updateBubbles(dt) {
+  for (const b of bubbles) {
+    b.life -= dt; b.x += b.vx * dt; b.y += b.vy * dt; b.z += b.vz * dt;
+    b.obj.position.set(b.x, b.y, b.z); b.obj.rotation.x += dt * 3;
+    if (Math.hypot(b.x - state.x, b.y - state.y, b.z - state.z) < tune.hitRadius + 0.45) { b.dead = true; hurt(b.x, b.y, b.z); }
+    if (b.life <= 0 || b.y < floorAt(b.x, b.z)) b.dead = true;
+    if (b.dead) dive.group.remove(b.obj);
+  }
+  bubbles = bubbles.filter(b => !b.dead);
+}
 
-// ---- Bosses: after the last scan the dive's boss arrives; the dive ends when it goes down ----
+// ---- The sonar gun: fired by the player; shots lock onto a robot close to the aim -----------
+// Every robot, boss part and bubble Triton could aim at, with the angle from the nose to it
+function aimTarget() {
+  const f = fwd(), mx = state.x + f.x * 2, my = state.y + f.y * 2, mz = state.z + f.z * 2;
+  const cos = Math.cos(tune.aimAssist * Math.PI / 180);
+  let best = null, bestDot = cos;
+  const consider = (x, y, z, what) => {
+    const dx = x - mx, dy = y - my, dz = z - mz, d = Math.hypot(dx, dy, dz);
+    if (d < 1 || d > tune.shotRange) return;
+    const dot = (dx * f.x + dy * f.y + dz * f.z) / d;
+    if (dot > bestDot) { bestDot = dot; best = { x, y, z, d, what }; }
+  };
+  for (const e of enemies) if (!e.dead) consider(e.x, e.y + ROBOT[e.kind].cy, e.z, e);
+  const b = state.boss;
+  if (b) for (const p of bossParts(b)) if (p.hurts) consider(p.x, p.y, p.z, b);
+  return best;
+}
+function fireGun() {
+  const f = fwd(), mx = state.x + f.x * 2.2, my = state.y - 0.2 + f.y * 2.2, mz = state.z + f.z * 2.2;
+  let dx = f.x, dy = f.y, dz = f.z;
+  const t = state.lock;
+  if (t) { const L = Math.hypot(t.x - mx, t.y - my, t.z - mz) || 1; dx = (t.x - mx) / L; dy = (t.y - my) / L; dz = (t.z - mz) / L; }
+  for (const a of state.pw.triple > 0 ? [-1, 0, 1] : [0]) { // the triple shot fans out
+    const ang = a * tune.powerSpread, c = Math.cos(ang), s = Math.sin(ang);
+    const vx = (dx * c + dz * s) * tune.shotSpeed, vz = (-dx * s + dz * c) * tune.shotSpeed, vy = dy * tune.shotSpeed;
+    const o = new THREE.Mesh(G.shot, M.shot); o.position.set(mx, my, mz);
+    o.lookAt(mx + vx, my + vy, mz + vz); dive.group.add(o);
+    shots.push({ obj: o, x: mx, y: my, z: mz, vx, vy, vz, d: 0 });
+  }
+  sfx.shot(); state.muzzle = 0.08; events.push({ type: 'shot' });
+}
+function updateShots(dt) {
+  for (const s of shots) {
+    s.x += s.vx * dt; s.y += s.vy * dt; s.z += s.vz * dt; s.d += tune.shotSpeed * dt;
+    s.obj.position.set(s.x, s.y, s.z);
+    if (s.d > tune.shotRange) s.dead = true;
+    if (!s.dead && s.y < floorAt(s.x, s.z) + 0.1) { s.dead = true; burst(s.x, s.y + 0.2, s.z, 6, 0x9a8a70, 3, 1); }
+    if (!s.dead && colliders.some(c => s.y < c.h && Math.hypot(s.x - c.x, s.z - c.z) < c.r)) { s.dead = true; burst(s.x, s.y, s.z, 5, 0xcfd8e0, 3); }
+    if (!s.dead && bossShot(s)) s.dead = true;
+    for (const e of enemies) {
+      if (s.dead || e.dead) continue;
+      const R = ROBOT[e.kind];
+      if (Math.hypot(s.x - e.x, s.y - e.y - R.cy, s.z - e.z) < tune.shotRadius + R.r) { s.dead = true; damageRobot(e, 1, s.x, s.y, s.z); }
+    }
+    for (const b of bubbles) {
+      if (s.dead || b.dead) continue;
+      if (Math.hypot(s.x - b.x, s.y - b.y, s.z - b.z) < tune.shotRadius + 0.5) {
+        s.dead = b.dead = true; burst(b.x, b.y, b.z, 10, 0xffb0a0, 4); dive.group.remove(b.obj);
+        award(tune.scoreBubble, b.x, b.y + 1, b.z, '');
+      }
+    }
+    if (s.dead) dive.group.remove(s.obj);
+  }
+  shots = shots.filter(s => !s.dead);
+  bubbles = bubbles.filter(b => !b.dead);
+}
+
+// ---- Bosses: after the last scan the level's boss arrives; the level ends when it goes down ----
+// Only shots hurt a boss. Drill Queen: circles Triton, charges along a red line (dodge).
+// The Harvester: crawls the floor, armoured; its hatch opens now and then: shoot into it.
+// Deep Rig: hovers; shoot both gun pods, then the core.
 function startBoss() {
   const key = dive.D.boss, B = CONFIG.bosses[key], th = threat();
-  const obj = make('boss' + key, B.scale); dive.group.add(obj);
-  const b = { kind: key, B, obj, x: 0, y: key === 'harvester' ? 0 : tune.cruiseHeight, z: state.z - 80,
-    d: key === 'harvester' ? B.dist : B.dist + 40, t: 0, hitT: 0, cd1: 2.5, cd2: B.chargeEvery || B.mineEvery || 3,
-    phase: 1, charge: null, pods: [], hp: Math.round(B.hp * th) };
+  const obj = make('boss' + key, B.scale); obj.updateMatrixWorld(true);
+  const top = new THREE.Box3().setFromObject(obj).max.y;
+  dive.group.add(obj);
+  const hx = -Math.sin(state.yaw), hz = -Math.cos(state.yaw), lim = dive.M - 10;
+  const x = clamp(state.x + hx * 55, -lim, lim), z = clamp(state.z + hz * 55, -lim, lim);
+  const b = { kind: key, B, obj, x, z, y: key === 'harvester' ? floorAt(x, z) : clamp(state.y + 3, 8, tune.ceiling - 4),
+    vx: 0, vy: 0, vz: 0, t: 0, hitT: 0, cd1: 2.5, cd2: B.chargeEvery || B.mineEvery || 3, ang: Math.atan2(z - state.z, x - state.x),
+    phase: 1, charge: null, pods: [], hp: Math.round(B.hp * th), top, open: false, ht: 3 };
   b.hpMax = b.hp;
   if (key === 'rig') {
     for (const side of [-1, 1]) {
@@ -841,23 +1203,28 @@ function startBoss() {
     }
     b.podMax = b.pods.reduce((a, p) => a + p.hp, 0);
   }
-  for (const e of enemies) if (ROBOT[e.kind].air) { burst(e.x, e.y, e.z, 20, 0xffb030, 6); removeRobot(e); }
-  enemies = enemies.filter(e => !e.dead); plan = [];
-  state.boss = b; state.banner = 2.8; state.bannerText = `BOSS: ${B.name}!`; radio(key);
-  if (state.beacons < stat.beaconStart) { // a resupply for the fight
-    state.beacons = stat.beaconStart;
-    pops.push({ x: state.x, y: tune.cruiseHeight + 2, z: state.z - 4, text: 'Beacons refilled', sub: '', color: '#bff7ff', t: 0 });
+  if (key === 'harvester') { // the hatch: dark when shut, glowing when open
+    b.hatch = new THREE.Mesh(G.hatch, new THREE.MeshStandardMaterial({ color: 0x331010, emissive: 0xff5a20, emissiveIntensity: 0, flatShading: true }));
+    b.hatch.scale.setScalar(B.hatchR * B.scale); dive.group.add(b.hatch);
   }
+  for (const e of enemies) if (ROBOT[e.kind].air) { burst(e.x, e.y, e.z, 20, 0xffb030, 6); removeRobot(e); }
+  enemies = enemies.filter(e => !e.dead);
+  state.boss = b; state.banner = 2.8; state.bannerText = `BOSS: ${B.name}!`; radio(key);
   boom(0.5, 300); sfx.jam(); events.push({ type: 'boss', kind: key });
 }
-// Floor bosses are hurt by beacons on their weak spot; this is where it is
-function bossWeakSpot(b) {
-  if (b.kind === 'harvester') return { x: b.x, z: b.z - 0.9 * b.B.scale };
-  if (b.kind === 'rig' && b.phase === 2) return { x: b.x, z: b.z };
-  return null;
+// The parts of a boss a shot can hit: where they are, how big, and whether a hit hurts
+function bossParts(b) {
+  const B = b.B, s = B.scale;
+  if (b.kind === 'queen') return [{ x: b.x, y: b.y, z: b.z, r: 2.6 * s, hurts: true }];
+  if (b.kind === 'harvester') return [{ x: b.x, y: b.y + b.top, z: b.z, r: B.hatchR * s + 0.8, hurts: b.open, hatch: true },
+    { x: b.x, y: b.y + b.top * 0.5, z: b.z, r: 3.4 * s, hurts: false }];
+  const out = b.pods.filter(p => !p.dead).map(p => ({ x: b.x + p.side * 4.3 * s, y: b.y, z: b.z, r: 1.7 * s, hurts: true, pod: p }));
+  out.push({ x: b.x, y: b.y, z: b.z, r: 2.4 * s, hurts: b.phase === 2 });
+  return out;
 }
 function bossHit(n = 1) {
-  const b = state.boss; b.hp -= n; b.hitT = 0.12; tone(180, 0.08, 'square', 0.12, -60);
+  const b = state.boss; if (!b) return;
+  b.hp -= n; b.hitT = 0.12; tone(180, 0.08, 'square', 0.12, -60);
   if (b.hp <= 0) bossDown();
 }
 function bossDown() {
@@ -866,126 +1233,126 @@ function bossDown() {
   boom(0.7, 600); sfx.kill(); state.kills++;
   award(B.score, b.x, b.y + 3, b.z, `${B.name} destroyed`);
   earn(tune.bossCoins * (state.dive + 1), b.x, b.y + 6, b.z);
-  dive.group.remove(b.obj); for (const p of b.pods) dive.group.remove(p.obj);
+  dive.group.remove(b.obj); for (const p of b.pods) dive.group.remove(p.obj); if (b.hatch) dive.group.remove(b.hatch);
   for (const e of enemies) if (ROBOT[e.kind].air) removeRobot(e);
   enemies = enemies.filter(e => !e.dead);
   state.boss = null; state.bossDone = true; state.shake = 0.6;
   state.winT = 2.6; state.banner = 2.6; state.bannerText = `${B.name} destroyed!`; radio('bossDown');
   events.push({ type: 'boss-down', kind: b.kind });
 }
-// A floor boss crawls slower than Triton flies, so Triton catches up and passes over it;
-// once it is behind, it digs ahead again
-function bossApproach(b, dt) {
-  const HALF = dive.HALF;
-  b.d -= (tune.cruiseSpeed - b.B.speed) * dt;
-  if (b.d < -10) {
-    burst(b.x, 1, b.z, 40, 0x9a8a70, 7, 2); b.d = b.B.dist; b.x = rr(-HALF + 4, HALF - 4);
-    pops.push({ x: b.x, y: 4, z: state.z - b.d, text: 'It digs ahead!', sub: '', color: '#ffb0a0', t: 0 });
-  }
-  const tx = Math.sin(b.t * 0.5) * (HALF - 4);
-  b.x += Math.sign(tx - b.x) * Math.min(Math.abs(tx - b.x), (b.B.side || 3) * dt);
-}
 function updateBoss(dt) {
-  const b = state.boss, B = b.B, h = tune.cruiseHeight, th = threat(), HALF = dive.HALF;
+  const b = state.boss, B = b.B, th = threat(), P = { x: state.x, y: state.y, z: state.z };
   b.t += dt; if (b.hitT > 0) b.hitT -= dt;
+  const dist = Math.hypot(b.x - P.x, b.z - P.z);
   if (b.kind === 'queen') {
     const c = b.charge;
-    if (!c) {
-      b.d += (B.dist - b.d) * Math.min(1, 1.5 * dt);
-      b.x += (Math.sin(b.t * B.weave) * (HALF - 3) - b.x) * Math.min(1, 2 * dt);
-      if ((b.cd1 -= dt) <= 0) { b.cd1 = B.summonEvery / th; for (const s of [-1, 1]) spawnRobot('drone', b.x + s * 2.6, b.z + 3); }
-      if ((b.cd2 -= dt) <= 0) { b.charge = { phase: 'aim', t: B.aimTime, x: state.x }; tone(520, 0.5, 'sawtooth', 0.08, 300); }
-    } else if (c.phase === 'aim') {
-      b.x += (c.x - b.x) * Math.min(1, 6 * dt);
-      if ((c.t -= dt) <= 0) { c.phase = 'dash'; boom(0.3, 900); }
-    } else if (c.phase === 'dash') {
-      b.d -= B.dashSpeed * th * dt; if (b.d < -14) c.phase = 'back';
-    } else { b.d += 22 * dt; if (b.d >= B.dist) { b.charge = null; b.cd2 = B.chargeEvery / th; } }
-    b.lift = (b.lift || 0) + ((c && c.phase === 'back' ? 6 : 0) - (b.lift || 0)) * Math.min(1, 5 * dt);
-    b.y = h + Math.sin(b.t * 1.7) * 0.4 + b.lift; // swims back up and over Triton
-    b.obj.rotation.set(0, 0, Math.sin(b.t * 1.2) * 0.12);
+    if (!c) { // circles Triton, sends drones, then charges
+      b.ang += B.orbit * dt;
+      const ty = clamp(P.y + 2 + Math.sin(b.t * 0.9) * 3, tune.minAlt + 3, tune.ceiling - 3);
+      steer(b, P.x + Math.cos(b.ang) * B.dist, ty, P.z + Math.sin(b.ang) * B.dist, B.speed * th, 1.2, dt);
+      if ((b.cd1 -= dt) <= 0) { b.cd1 = B.summonEvery / th; for (const s of [-1, 1]) spawnRobot('drone', b.x + s * 2.6, b.z, { y: b.y, mode: 'chase', hunt: true }); }
+      if ((b.cd2 -= dt) <= 0) { b.charge = { phase: 'aim', t: B.aimTime, x: P.x, y: P.y, z: P.z }; tone(520, B.aimTime, 'sawtooth', 0.08, 300); }
+    } else if (c.phase === 'aim') { // the red line follows Triton, then locks
+      const k = Math.exp(-4 * dt); b.vx *= k; b.vy *= k; b.vz *= k;
+      if (c.t > 0.4) { c.x = P.x; c.y = P.y; c.z = P.z; }
+      if ((c.t -= dt) <= 0) {
+        const L = Math.hypot(c.x - b.x, c.y - b.y, c.z - b.z) || 1, sp = B.dashSpeed * Math.sqrt(th);
+        b.vx = (c.x - b.x) / L * sp; b.vy = (c.y - b.y) / L * sp; b.vz = (c.z - b.z) / L * sp;
+        c.phase = 'dash'; c.t = B.dashTime; boom(0.35, 900);
+      }
+    } else if ((c.t -= dt) <= 0) { b.charge = null; b.cd2 = B.chargeEvery / th; b.ang = Math.atan2(b.z - P.z, b.x - P.x); }
+    b.x += b.vx * dt; b.y += b.vy * dt; b.z += b.vz * dt;
+    b.y = clamp(b.y, floorAt(b.x, b.z) + 3, tune.ceiling);
+    const face = c && c.phase !== 'dash' ? Math.atan2(P.x - b.x, P.z - b.z) : Math.atan2(b.vx, b.vz);
+    b.obj.rotation.set(0, face, Math.sin(b.t * 1.2) * 0.12);
+    b.obj.position.set(b.x, b.y + Math.sin(b.t * 1.7) * 0.4, b.z);
   } else if (b.kind === 'harvester') {
-    bossApproach(b, dt); b.y = 0;
-    if (b.d > 12 && (b.cd1 -= dt) <= 0) { b.cd1 = B.volleyEvery / th; for (const o of [-3, 0, 3]) fireBubble(b.x, 3.5, b.z, o); }
-    if ((b.cd2 -= dt) <= 0) { b.cd2 = B.mineEvery / th; spawnRobot('mine', Math.max(-HALF, Math.min(HALF, state.x + rr(-4, 4))), state.z - tune.spawnAhead * 0.8); }
-    b.obj.position.y = Math.abs(Math.sin(b.t * 8)) * 0.08;
+    if (dist > 16) steer(b, P.x, b.y, P.z, B.speed * th, 2, dt); else { b.vx *= Math.exp(-3 * dt); b.vz *= Math.exp(-3 * dt); }
+    b.vy = 0; b.x += b.vx * dt; b.z += b.vz * dt; b.y = floorAt(b.x, b.z);
+    if ((b.ht -= dt) <= 0) {
+      b.open = !b.open; b.ht = b.open ? B.hatchOpen : B.hatchEvery / Math.sqrt(th);
+      if (b.open) { tone(300, 0.3, 'square', 0.1, 300); events.push({ type: 'hatch' }); }
+    }
+    if (dist < 55 && (b.cd1 -= dt) <= 0) { b.cd1 = B.volleyEvery / th; for (const o of [-3, 0, 3]) fireBubble(b.x, b.y + b.top, b.z, o); }
+    if ((b.cd2 -= dt) <= 0) { b.cd2 = B.mineEvery / th; spawnRobot('mine', b.x + rr(-3, 3), b.z + rr(-3, 3), { y: b.y + b.top + 1 }); }
+    b.obj.rotation.y += ((((Math.atan2(P.x - b.x, P.z - b.z) - b.obj.rotation.y) + Math.PI * 3) % (Math.PI * 2)) - Math.PI) * Math.min(1, dt);
+    b.obj.position.set(b.x, b.y + Math.abs(Math.sin(b.t * 8)) * 0.08, b.z);
+    b.hatch.position.set(b.x, b.y + b.top + 0.05, b.z);
+    b.hatch.material.emissiveIntensity = b.open ? 1.2 + Math.sin(b.t * 12) * 0.4 : 0;
   } else if (b.kind === 'rig') {
+    const k = Math.hypot(b.x - P.x, b.z - P.z) || 1, d = B.dist * (b.phase === 2 ? 0.8 : 1);
+    steer(b, P.x + (b.x - P.x) / k * d, clamp(P.y + 4, 8, tune.ceiling - 3), P.z + (b.z - P.z) / k * d, B.speed * th, 1, dt);
+    b.x += b.vx * dt; b.y += b.vy * dt; b.z += b.vz * dt;
     if (b.phase === 1) {
-      b.d += (B.dist - b.d) * Math.min(1, 1.5 * dt);
-      b.x += (Math.sin(b.t * B.weave) * (HALF - 6) - b.x) * Math.min(1, 2 * dt);
-      b.y = h + Math.sin(b.t * 1.3) * 0.3;
-      for (const p of b.pods) if (!p.dead && (p.cd -= dt) <= 0) { p.cd = B.fireEvery * 2 / th; fireBubble(b.x + p.side * 4.3 * B.scale, b.y, b.z + 1.5); }
+      for (const p of b.pods) if (!p.dead && (p.cd -= dt) <= 0) { p.cd = B.fireEvery * 2 / th; fireBubble(b.x + p.side * 4.3 * B.scale, b.y, b.z); }
       if (b.pods.every(p => p.dead)) {
-        b.phase = 2; b.d = B.dist + 20; state.banner = 2.4; state.bannerText = 'Core exposed: drop beacons on it!';
+        b.phase = 2; state.banner = 2.4; state.bannerText = 'Core exposed: shoot it!';
         boom(0.5, 400); events.push({ type: 'boss-phase', phase: 2 });
       }
     } else {
-      bossApproach(b, dt); b.y += (0.8 - b.y) * Math.min(1, 2 * dt);
-      if (b.d > 12 && (b.cd1 -= dt) <= 0) { b.cd1 = B.volleyEvery / th; for (const o of [-4, 0, 4]) fireBubble(b.x, 3, b.z, o); }
-      if ((b.cd2 -= dt) <= 0) { b.cd2 = B.summonEvery / th; for (const s of [-1, 1]) spawnRobot('drone', Math.max(-HALF, Math.min(HALF, state.x + s * 5)), state.z - 60); }
+      if ((b.cd1 -= dt) <= 0) { b.cd1 = B.volleyEvery / th; for (const o of [-4, 0, 4]) fireBubble(b.x, b.y, b.z, o); }
+      if ((b.cd2 -= dt) <= 0) { b.cd2 = B.summonEvery / th; for (const s of [-1, 1]) spawnRobot('drone', b.x + s * 5, b.z, { y: b.y, mode: 'chase', hunt: true }); }
     }
-    b.obj.rotation.y += dt * 0.4;
+    b.obj.rotation.y = Math.sin(b.t * 0.3) * 0.2;
+    b.obj.position.set(b.x, b.y + Math.sin(b.t * 1.3) * 0.3, b.z);
+    for (const p of b.pods) {
+      if (p.dead) continue; if (p.hitT > 0) p.hitT -= dt;
+      p.obj.position.set(b.x + p.side * 4.3 * B.scale, b.y + Math.sin(b.t * 1.3) * 0.3, b.z);
+      p.obj.scale.setScalar(B.scale * (p.hitT > 0 ? 1.12 : 1));
+    }
   }
-  b.z = state.z - b.d;
-  if (b.kind !== 'harvester') b.obj.position.set(b.x, b.y, b.z); else b.obj.position.set(b.x, b.obj.position.y, b.z);
+  const lim = dive.M - 6; b.x = clamp(b.x, -lim, lim); b.z = clamp(b.z, -lim, lim);
   b.obj.scale.setScalar(B.scale * (b.hitT > 0 ? 1.06 : 1));
-  for (const p of b.pods) {
-    if (p.dead) continue; if (p.hitT > 0) p.hitT -= dt;
-    p.obj.position.set(b.x + p.side * 4.3 * B.scale, b.y, b.z);
-    p.obj.scale.setScalar(B.scale * (p.hitT > 0 ? 1.12 : 1));
-  }
-  // bumping into a flying boss hurts
-  if (b.y > 3 && b.y < h + 3 && Math.abs(b.x - state.x) < 2.4 && Math.abs(b.z - state.z) < 4) hurt(state.x, h, state.z);
+  // bumping into a boss hurts
+  const br = b.kind === 'harvester' ? 3.4 * B.scale : 2.6 * B.scale, by = b.kind === 'harvester' ? b.y + b.top * 0.5 : b.y;
+  if (Math.hypot(b.x - P.x, by - P.y, b.z - P.z) < br + tune.hitRadius) hurt(P.x, P.y, P.z);
 }
 // The sonar gun against a boss: true when the shot is used up
 function bossShot(s) {
   const b = state.boss; if (!b) return false;
-  if (b.kind === 'queen' && Math.abs(s.x - b.x) < 2.4 && Math.abs(s.z - b.z) < 3.5) {
-    burst(s.x, s.y, s.z, 6, 0x9ff7ff, 4); bossHit(); return true;
-  }
-  if (b.kind === 'rig' && b.phase === 1 && Math.abs(s.z - b.z) < 2) {
-    for (const p of b.pods) {
-      if (p.dead || Math.abs(s.x - (b.x + p.side * 4.3 * b.B.scale)) > 1.5) continue;
-      p.hp--; p.hitT = 0.12; burst(s.x, s.y, s.z, 6, 0x9ff7ff, 4); tone(180, 0.08, 'square', 0.12, -60);
-      if (p.hp <= 0) { p.dead = true; dive.group.remove(p.obj); burst(s.x, s.y, s.z, 50, 0xffb030, 10, 1); boom(0.45, 700); dropPower(s.x, s.z + 10); }
-      return true;
-    }
-    if (Math.abs(s.x - b.x) < 2) { burst(s.x, s.y, s.z, 4, 0xffffff, 3); return true; } // the shielded core
+  for (const p of bossParts(b)) {
+    if (Math.hypot(s.x - p.x, s.y - p.y, s.z - p.z) > p.r) continue;
+    if (!p.hurts) { burst(s.x, s.y, s.z, 5, 0xffffff, 3); tone(1500, 0.04, 'square', 0.04); return true; } // armour
+    burst(s.x, s.y, s.z, 8, p.hatch ? 0xffb030 : 0x9ff7ff, 4);
+    if (p.pod) {
+      const q = p.pod; q.hp--; q.hitT = 0.12; tone(180, 0.08, 'square', 0.12, -60);
+      if (q.hp <= 0) { q.dead = true; dive.group.remove(q.obj); burst(p.x, p.y, p.z, 50, 0xffb030, 10, 1); boom(0.45, 700); dropPower(p.x, p.y, p.z); }
+    } else bossHit();
+    return true;
   }
   return false;
 }
 function drawBossHud() {
   const b = state.boss;
   if (!b) return;
-  const B = b.B, wk = bossWeakSpot(b);
-  // the weak spot on the floor: a red target to aim the landing circle at
-  if (wk) {
-    const r = tune.bossHitRadius, c = project(wk.x, 0.4, wk.z);
-    if (c.vis && c.y > 180 && c.y < H) {
-      const rx = Math.abs(project(wk.x + r, 0.4, wk.z).x - c.x), ry = Math.abs(project(wk.x, 0.4, wk.z - r).y - c.y);
-      ctx.setLineDash([12, 8]); ctx.lineWidth = 4; ctx.strokeStyle = `rgba(255,90,74,${0.6 + 0.4 * Math.sin(state.t * 8)})`;
-      ctx.beginPath(); ctx.ellipse(c.x, c.y, rx, ry, 0, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
-      text('HIT HERE', c.x, c.y - ry - 18, 18, '#ff8a7a', 'center', '800');
-    }
-  }
-  // the Drill Queen's charge lane
+  const B = b.B;
+  // the Drill Queen's charge: a red line from her through where Triton is
   if (b.charge && b.charge.phase === 'aim') {
-    const a = project(b.charge.x, 0.3, b.z), z = project(b.charge.x, 0.3, state.z + 6);
+    const c = b.charge, L = Math.hypot(c.x - b.x, c.y - b.y, c.z - b.z) || 1;
+    const a = project(b.x, b.y, b.z), z = project(c.x + (c.x - b.x) / L * 12, c.y + (c.y - b.y) / L * 12, c.z + (c.z - b.z) / L * 12);
     if (a.vis && z.vis) {
-      ctx.globalAlpha = 0.25 + 0.25 * Math.sin(state.t * 20); ctx.lineCap = 'round';
-      ctx.strokeStyle = '#ff3a26'; ctx.lineWidth = 60; ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(z.x, z.y); ctx.stroke();
-      ctx.globalAlpha = 1; text('CHARGE! MOVE ASIDE', W / 2, H * 0.5, 30, '#ff6a5a', 'center', '800');
+      ctx.globalAlpha = 0.3 + 0.3 * Math.sin(state.t * 20); ctx.lineCap = 'round';
+      ctx.strokeStyle = '#ff3a26'; ctx.lineWidth = 46; ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(z.x, z.y); ctx.stroke();
+      ctx.globalAlpha = 1;
     }
+    text('CHARGE! MOVE OUT OF THE RED LINE', W / 2, H * 0.55, 28, '#ff6a5a', 'center', '800');
   }
-  const y = H - 128, frac = b.kind === 'rig' && b.phase === 1 ? b.pods.reduce((a, p) => a + Math.max(0, p.hp), 0) / b.podMax : Math.max(0, b.hp) / b.hpMax;
-  const hint = { queen: 'Shoot it · dodge the red lane', harvester: 'Drop beacons on its glowing hatch',
-    rig: b.phase === 1 ? 'Shoot both gun pods' : 'Drop beacons on the core' }[b.kind];
-  roundRect(30, y, W - 60, 96, 18, 'rgba(40,6,6,0.78)', '#ff6a5a');
-  text(B.name.toUpperCase(), 54, y + 28, 22, '#ffb0a0', 'left', '800');
-  text(hint, W - 54, y + 28, 18, '#ffffff', 'right', '700');
-  roundRect(54, y + 54, W - 108, 24, 12, 'rgba(255,255,255,0.12)');
-  if (frac > 0) roundRect(54, y + 54, (W - 108) * frac, 24, 12, b.hitT > 0 ? '#ffffff' : '#ff4a3a');
-  if (b.kind === 'rig') text(b.phase === 1 ? 'PODS' : 'CORE', W / 2, y + 67, 15, '#ffffff', 'center', '800');
+  for (const p of bossParts(b)) { // aim marks on what a shot can hurt
+    if (!p.hurts) continue;
+    const s = project(p.x, p.y, p.z); if (!s.vis) continue;
+    const r = 26 + Math.sin(state.t * 8) * 5;
+    ctx.lineWidth = 4; ctx.strokeStyle = '#ff6a5a'; ctx.beginPath(); ctx.arc(s.x, s.y, r, 0, Math.PI * 2); ctx.stroke();
+    if (p.hatch) text('SHOOT THE HATCH!', s.x, s.y - r - 16, 20, '#ffb0a0', 'center', '800');
+  }
+  const y = 134, w = W - 250, frac = b.kind === 'rig' && b.phase === 1 ? b.pods.reduce((a, p) => a + Math.max(0, p.hp), 0) / b.podMax : Math.max(0, b.hp) / b.hpMax;
+  const hint = { queen: 'Shoot it · dodge the charge', harvester: b.open ? 'Hatch open: shoot it!' : 'Wait for the hatch to open',
+    rig: b.phase === 1 ? 'Shoot both gun pods' : 'Shoot the core' }[b.kind];
+  roundRect(14, y, w, 104, 16, 'rgba(40,6,6,0.82)', '#ff6a5a');
+  text(B.name.toUpperCase(), 34, y + 26, 21, '#ffb0a0', 'left', '800');
+  text(hint, 34, y + 54, 18, '#ffffff', 'left', '700');
+  roundRect(34, y + 72, w - 40, 18, 9, 'rgba(255,255,255,0.12)');
+  if (frac > 0) roundRect(34, y + 72, (w - 40) * frac, 18, 9, b.hitT > 0 ? '#ffffff' : '#ff4a3a');
+  if (b.kind === 'rig') text(b.phase === 1 ? 'PODS' : 'CORE', 14 + w / 2, y + 82, 13, '#ffffff', 'center', '800');
 }
 
 // ---- Game state --------------------------------------------------------------------------
@@ -1004,69 +1371,64 @@ function newRun() { const best = state.best; reset(); state.best = best; }
 function reset() {
   seed = Number(params.get('seed')) || CONFIG.seed;
   // state.gained: what this run gained or learned, the high the ending shows.
-  state = { t: 0, score: 0, gained: '', best: loadBest(), dive: 0, diveStartScore: 0, pass: 0,
-    x: 0, z: 0, vx: 0, bank: 0, hull: stat.hullMax, battery: 0, batteryMax: 1, beacons: 0, grace: 0,
-    fireCd: 0, dropCd: 0, mult: 1, multT: 0, turn: 0, winT: 0, habitatHits: 0, hullLost: 0, kills: 0,
+  state = { t: 0, time: 0, score: 0, gained: '', best: loadBest(), dive: 0, diveStartScore: 0,
+    x: 0, y: 9, z: 0, yaw: 0, pitch: 0, spd: 0, tspd: 0, bank: 0, turnIn: 0, climbIn: 0, cam: null,
+    hull: stat.hullMax, battery: 0, batteryMax: 1, beacons: 0, grace: 0,
+    fireCd: 0, dropCd: 0, mult: 1, multT: 0, winT: 0, habitatHits: 0, hullLost: 0, kills: 0,
     banner: 0, bannerText: '', noBeaconT: 0, shake: 0, stars: 0, reason: '', final: false,
-    tasksDone: 0, tasksTotal: 0, jammed: 0, hintT: 0, diveCoins: 0, survey: 0, boss: null, bossDone: false,
+    tasksDone: 0, tasksTotal: 0, jammed: 0, diveCoins: 0, survey: 0, boss: null, bossDone: false,
     pw: { triple: 0, shield: 0, sonar: 0 }, powers: 0, maxMult: 1, ch: [], chToast: 0,
-    radio: null, flash: 0, newSpecies: [], sighted: false };
-  startDive(Math.max(0, Math.min(CONFIG.dives.length - 1, (Number(params.get('dive')) || 1) - 1)));
+    radio: null, flash: 0, newSpecies: [], sighted: false, descent: 0, outT: 0, warned: false,
+    reT: 0, reN: 0, hint: null, hints: {}, movedT: 0, lock: null, bumpT: 0, muzzle: 0 };
+  const lv = Number(params.get('level') || params.get('dive')) || 1;
+  startDive(Math.max(0, Math.min(CONFIG.levels.length - 1, lv - 1)));
 }
+// A level starts with the descent: Triton sinks from near the surface to the floor
 function startDive(i) {
-  const D = CONFIG.dives[i];
+  const D = CONFIG.levels[i];
   state.dive = i; state.diveStartScore = state.score;
   state.hull = stat.hullMax; state.battery = state.batteryMax = stat.battery(D); state.beacons = stat.beaconStart;
-  state.pass = 0; state.diveCoins = 0; state.boss = null; state.bossDone = false; state.habitatHits = 0; state.hullLost = 0; state.kills = 0; state.x = 0; state.vx = 0;
+  state.diveCoins = 0; state.boss = null; state.bossDone = false; state.habitatHits = 0; state.hullLost = 0; state.kills = 0;
   state.mult = 1; state.multT = 0; state.winT = 0; state.grace = 0; state.final = false; state.reason = '';
-  state.hintT = i === 0 ? 9 : 0;
   state.pw = { triple: 0, shield: 0, sonar: 0 }; state.powers = 0; state.maxMult = 1; state.chToast = 0;
-  state.radio = null; state.flash = 0; state.newSpecies = [];
+  state.radio = null; state.flash = 0; state.newSpecies = []; state.sighted = false; state.banner = 0;
+  state.time = 0; state.outT = 0; state.warned = false; state.reT = tune.reinforceEvery; state.reN = 0;
+  state.hint = null; state.lock = null; state.cam = null; state.jammed = 0; state.tasksDone = 0;
   buildDive(i);
+  const MH = D.size;
+  state.x = dive.start.x; state.z = MH - 4; state.y = tune.descentFrom; state.yaw = 0; state.pitch = -0.42;
+  state.spd = tune.descentSpeed; state.tspd = tune.cruiseSpeed; state.turnIn = state.climbIn = 0; state.bank = 0;
+  touch.thrK = (tune.cruiseSpeed - tune.minSpeed) / (stat.maxSpeed - tune.minSpeed);
+  state.descent = tune.descentTime;
+  // robots spread over the map, away from where Triton comes down
+  for (const kind of Object.keys(D.robots)) {
+    const n = D.robots[kind] + (D.robots[kind] ? state.survey : 0);
+    for (let k = 0; k < n; k++) {
+      let x = 0, z = 0;
+      for (let a = 0; a < 60; a++) { x = rr(-MH + 6, MH - 6); z = rr(-MH + 6, MH - 6); if (Math.hypot(x - state.x, z - (MH - 34)) > 50 && !insideRock(x, z, 3)) break; }
+      spawnRobot(kind, x, z);
+    }
+  }
+  spawnCritters();
+  for (const [kind, n] of [['crate', D.crates], ['battery', D.batteries], ['patch', D.patches]]) for (let k = 0; k < n; k++) placePickup(kind);
   state.ch = makeChallenges();
   state.tasksTotal = targets.length;
-  startPass();
-  state.banner = 3; state.bannerText = `Dive ${i + 1} · ${D.name} · ${D.depth} m`;
   events.push({ type: 'dive', dive: i });
 }
-function startPass() {
-  state.pass++; state.z = 0; state.turn = 0;
-  for (const e of enemies) if (ROBOT[e.kind].air && !e.dead) removeRobot(e);
-  enemies = enemies.filter(e => !e.dead);
-  for (const s of shots) dive.group.remove(s.obj);
-  for (const b of bubbles) dive.group.remove(b.obj);
-  for (const b of falling) dive.group.remove(b.obj);
-  for (const p of pickups) dive.group.remove(p.obj);
-  for (const p of powers) dive.group.remove(p.obj);
-  for (const c of critters) dive.group.remove(c.obj);
-  shots = []; bubbles = []; falling = []; pickups = []; powers = []; critters = [];
-  const D = dive.D, idx = Math.min(state.pass, 3) - 1, LEN = dive.LEN, HALF = dive.HALF;
-  plan = [];
-  const zStart = state.pass === 1 ? -150 : -45;
-  if (!state.boss) for (const kind of ['drone', 'mine', 'sentinel'])
-    for (let k = 0; k < D[kind + 's'][idx] + (D[kind + 's'][idx] ? state.survey : 0); k++)
-      plan.push({ kind, z: rr(-(LEN - 25), zStart), x: rr(-HALF + 1, HALF - 1) });
-  plan.sort((a, b) => b.z - a.z);
-  // Crawlers head for unscanned targets and sit on them
-  const open = targets.filter(t => !t.scanned && !enemies.some(e => e.kind === 'crawler' && e.target === t));
-  for (let k = 0; k < D.crawlers[idx] && open.length; k++) {
-    const t = open.splice(Math.floor(rng() * open.length), 1)[0];
-    const a = rr(0, 6.3), d = t.r + rr(5, 9);
-    spawnRobot('crawler', Math.max(-HALF, Math.min(HALF, t.x + Math.cos(a) * d)), t.z + Math.sin(a) * d, { target: t });
-  }
-  const put = (kind, n) => {
-    for (let k = 0; k < n; k++) {
-      const model = { crate: 'crate', battery: 'battery', patch: 'hullpatch' }[kind];
-      const o = make(model, kind === 'crate' ? 1.2 : 1.3);
-      const p = { kind, obj: o, x: rr(-HALF + 1, HALF - 1), z: rr(-(LEN - 20), -60), t: rr(0, 6) };
-      o.position.set(p.x, tune.cruiseHeight, p.z); dive.group.add(o); pickups.push(p);
-    }
-  };
-  put('crate', D.crates); put('battery', D.batteries); put('patch', D.patches);
-  if (!state.boss && rng() < tune.speciesChance) spawnCritter();
-  if (state.pass > 1) {
-    const left = state.tasksTotal - state.tasksDone;
-    state.banner = 2; state.bannerText = state.boss ? `${state.boss.B.name} follows you` : `Pass ${state.pass} · ${left} scan${left === 1 ? '' : 's'} left · robots faster`;
+function updateDescent(dt) {
+  const D = dive.D, T = tune.descentTime;
+  if (pressed('Enter') || pressed('Space') || pressed('Escape')) state.descent = Math.min(state.descent, 0.3);
+  state.descent = Math.max(0, state.descent - dt);
+  const k = 1 - state.descent / T, e = k * k * (3 - 2 * k);
+  state.y = tune.descentFrom + (tune.cruiseHeight - tune.descentFrom) * e;
+  state.pitch = -0.42 * (1 - e); state.spd = tune.descentSpeed; state.climbIn = -0.6 * (1 - e);
+  state.z -= tune.descentSpeed * dt;
+  setWater(D, e);
+  if (vr() < dt * 3) tone(200 + vr() * 300, 0.12, 'sine', 0.03, 200); // bubbles
+  if (state.descent <= 0) {
+    state.pitch = 0; state.climbIn = 0; state.spd = state.tspd = tune.cruiseSpeed; setWater(D, 1);
+    state.banner = 2.6; state.bannerText = `Level ${state.dive + 1} · ${D.name}`;
+    sfx.turn(); events.push({ type: 'descent-done' });
   }
 }
 
@@ -1083,10 +1445,10 @@ function penalty(p, x, y, z, label) {
   sfx.penalty(); events.push({ type: 'habitat', label });
 }
 function hurt(x, y, z) {
-  if (state.grace > 0 || state.hull <= 0) return;
+  if (state.grace > 0 || state.hull <= 0 || state.winT > 0) return;
   if (state.pw.shield > 0) { // the bubble shield takes the hit
     state.pw.shield = 0; state.grace = tune.hitGrace; burst(x, y, z, 50, 0x7fb2ff, 9);
-    pops.push({ x: state.x, y: tune.cruiseHeight + 2, z: state.z - 3, text: 'Shield popped!', sub: '', color: '#7fb2ff', t: 0 });
+    pops.push({ x: state.x, y: state.y + 2, z: state.z, text: 'Shield popped!', sub: '', color: '#7fb2ff', t: 0 });
     tone(400, 0.25, 'sine', 0.15, -200); events.push({ type: 'shield' }); return;
   }
   state.hull--; state.hullLost++; state.grace = tune.hitGrace; state.shake = 0.5;
@@ -1096,6 +1458,7 @@ function hurt(x, y, z) {
 }
 function fail(reason) {
   state.reason = reason; scene = 'over'; sfx.fail();
+  touch.stick = null; touch.fire = touch.beacon = touch.thr = null;
   state.gained = `${state.tasksDone} of ${state.tasksTotal} scans done`;
   events.push({ type: 'fail', reason });
 }
@@ -1107,9 +1470,10 @@ function winDive() {
   state.score += pts; state.bonus = pts;
   earn(state.stars * tune.coinStar);
   checkChallenges(true);
-  state.final = state.dive === CONFIG.dives.length - 1;
+  state.final = state.dive === CONFIG.levels.length - 1;
   if (state.score > state.best) { state.best = state.score; saveBest(state.best); state.newBest = true; } else state.newBest = false;
-  state.gained = state.final ? 'All three dives surveyed' : `${D.name} surveyed`;
+  state.gained = state.final ? `All ${CONFIG.levels.length} levels surveyed` : `${D.name} surveyed`;
+  touch.stick = null; touch.fire = touch.beacon = touch.thr = null;
   scene = 'results'; sfx.win(); events.push({ type: 'win', dive: state.dive, stars: state.stars });
   if (state.final) playStory('end', () => { scene = 'results'; });
 }
@@ -1118,247 +1482,202 @@ function checkScans() {
   let done = 0, jammed = 0, fresh = false;
   for (const t of targets) {
     if (t.scanned) { done++; continue; }
-    const crawler = enemies.find(e => e.kind === 'crawler' && !e.dead && e.target === t && e.sitting);
-    t.jammed = !!crawler; if (t.jammed) jammed++;
+    t.jammed = !!(t.crawler && !t.crawler.dead && t.crawler.mode === 'drill'); if (t.jammed) jammed++;
     if (!t.dirty) continue;
     t.dirty = false;
     let n = 0; for (const [x, z] of t.pts) if (covered(x, z)) n++;
     t.frac = n / t.pts.length; t.prog = Math.min(1, t.frac / tune.scanThreshold);
     if (t.frac >= tune.scanThreshold && !t.jammed) {
       t.scanned = true; done++; fresh = true;
-      const base = { vent: tune.scoreVent, nodules: tune.scoreNodules, wreck: tune.scoreWreck }[t.kind];
-      award(base, t.x, 3, t.z, { vent: 'Vent scanned', nodules: 'Nodule field mapped', wreck: 'Wreck surveyed' }[t.kind]);
-      earn(tune.coinScan, t.x, 5.5, t.z); t.prog = 1;
+      const base = { vent: tune.scoreVent, nodules: tune.scoreNodules, wreck: tune.scoreWreck }[t.kind], y = floorAt(t.x, t.z);
+      award(base, t.x, y + 3, t.z, { vent: 'Vent scanned', nodules: 'Nodule field mapped', wreck: 'Wreck surveyed' }[t.kind]);
+      earn(tune.coinScan, t.x, y + 5.5, t.z); t.prog = 1;
       t.ring.material.color.set(0x5ff5e0); t.ring.material.opacity = 0.9;
       const pole = new THREE.Mesh(G.flagPole, M.pole), flag = new THREE.Mesh(G.flag, M.flag);
-      pole.position.set(t.x + t.r * 0.5, 0, t.z); flag.position.copy(pole.position);
+      pole.position.set(t.x + t.r * 0.5, y, t.z); flag.position.copy(pole.position);
       dive.group.add(pole, flag);
-      burst(t.x, 1, t.z, 60, 0x5ff5e0, 8, 3); sfx.scan();
+      burst(t.x, y + 1, t.z, 60, 0x5ff5e0, 8, 3); sfx.scan();
       events.push({ type: 'scan', kind: t.kind });
     }
   }
   state.tasksDone = done; state.jammed = jammed;
   const left = state.tasksTotal - done;
-  if (fresh && left > 0) { state.banner = 1.8; state.bannerText = left === 1 ? 'Last scan left!' : `${left} scans left to finish the dive`; }
+  if (fresh && left > 0) { state.banner = 1.8; state.bannerText = left === 1 ? 'Last scan left!' : `${left} scans left`; }
+}
+
+// ---- Flying Triton: turn, climb and dive, choose a speed -------------------------------------
+function steerTriton(dt) {
+  const kx = (down.has('ArrowRight') || down.has('KeyD') ? 1 : 0) - (down.has('ArrowLeft') || down.has('KeyA') ? 1 : 0);
+  const ky = (down.has('ArrowUp') || down.has('KeyW') ? 1 : 0) - (down.has('ArrowDown') || down.has('KeyS') ? 1 : 0);
+  let turn = kx, climb = ky;
+  const s = touch.stick;
+  if (s) { turn += clamp((s.x - s.ox) / tune.stickRange, -1, 1); climb += clamp(-(s.y - s.oy) / tune.stickRange, -1, 1); }
+  turn = clamp(turn, -1, 1); climb = clamp(climb, -1, 1);
+  // past the edge of the mission area the autopilot turns Triton back
+  const edge = Math.max(Math.abs(state.x), Math.abs(state.z)) - dive.M;
+  if (edge > tune.edgeSoft) {
+    const want = Math.atan2(state.x, state.z), d = ((want - state.yaw + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
+    turn = clamp(-d * 2, -1, 1);
+  }
+  const k = Math.min(1, tune.steerResponse * dt);
+  state.turnIn += (turn - state.turnIn) * k; state.climbIn += (climb - state.climbIn) * k;
+  state.yaw -= state.turnIn * stat.turnRate * dt;
+  // pitch follows the stick; near the floor or the ceiling it levels out
+  const fl = floorAt(state.x, state.z);
+  let pt = state.climbIn * tune.maxPitch;
+  if (pt < 0) pt *= clamp((state.y - fl - tune.minAlt) / 2, 0, 1);
+  if (pt > 0) pt *= clamp((tune.ceiling - state.y) / 2, 0, 1);
+  state.pitch += (pt - state.pitch) * Math.min(1, tune.pitchResponse * dt);
+  // speed: Q/E or Shift/Ctrl step it; the touch slider sets it
+  if (down.has('KeyE') || down.has('ShiftLeft') || down.has('ShiftRight')) state.tspd += tune.throttleRate * dt;
+  if (down.has('KeyQ') || down.has('ControlLeft') || down.has('ControlRight')) state.tspd -= tune.throttleRate * dt;
+  if (touch.thr !== null) state.tspd = tune.minSpeed + touch.thrK * (stat.maxSpeed - tune.minSpeed);
+  state.tspd = clamp(state.tspd, tune.minSpeed, stat.maxSpeed);
+  if (touch.thr === null) touch.thrK = (state.tspd - tune.minSpeed) / (stat.maxSpeed - tune.minSpeed);
+  state.spd += (state.tspd - state.spd) * Math.min(1, tune.accel * dt);
+  const f = fwd();
+  state.x += f.x * state.spd * dt; state.y += f.y * state.spd * dt; state.z += f.z * state.spd * dt;
+  state.y = clamp(state.y, floorAt(state.x, state.z) + tune.minAlt, tune.ceiling);
+  if (pushOut(state, 1.1)) { // scraping a rock slows Triton down
+    state.spd *= Math.exp(-4 * dt);
+    if (state.bumpT <= 0) { state.bumpT = 0.6; boom(0.25, 400); burst(state.x, state.y, state.z, 12, 0xcfd8e0, 3); events.push({ type: 'bump' }); }
+  }
+  if (state.bumpT > 0) state.bumpT -= dt;
+  state.bank += (state.turnIn * 0.55 - state.bank) * Math.min(1, 6 * dt);
+  if (Math.abs(state.turnIn) > 0.3 || Math.abs(state.climbIn) > 0.3) state.movedT += dt;
+}
+// Battery per second: a little under 1 when slow, more when fast
+function drain() { return tune.drainSlow + (tune.drainFast - tune.drainSlow) * clamp((state.spd - tune.minSpeed) / (tune.maxSpeed - tune.minSpeed), 0, 1); }
+
+// First-level hints, one at a time, each until the player has done it
+function updateHints(dt) {
+  if (state.dive || state.survey) { state.hint = null; return; }
+  const h = state.hint, T = touch.used;
+  if (h) h.t += dt;
+  const show = (id, t1, t2) => { state.hints[id] = 1; state.hint = { id, t1, t2, t: 0 }; };
+  if (h && h.id === 'steer' && state.movedT > 2.5) state.hint = null;
+  if (h && h.id === 'scan' && targets.some(t => t.prog > 0)) state.hint = null;
+  if (h && h.id === 'fire' && (state.kills > 0 || h.t > 9)) state.hint = null;
+  if (h && h.id === 'speed' && h.t > 6) state.hint = null;
+  if (state.hint) return;
+  const hunted = enemies.some(e => Math.hypot(e.x - state.x, e.z - state.z) < tune.aggroRange);
+  if (!state.hints.steer) show('steer', T ? 'Drag on the left to steer' : 'A D steer · W S climb and dive', 'Up and down tilt the wings: Triton glides');
+  else if (!state.hints.fire && hunted) show('fire', 'A robot is close!', T ? 'Hold FIRE: your shots lock onto robots ahead' : 'Hold Space to fire: shots lock onto robots ahead');
+  else if (!state.hints.scan) show('scan', 'Fly over a yellow ring', T ? 'and hold BEACON until it is full' : 'and hold F to drop beacons until it is full');
+  else if (!state.hints.speed && state.tasksDone > 0) show('speed', T ? 'SPEED slider: faster or slower' : 'E faster · Q slower', 'Faster uses more battery');
 }
 
 // ---- Play update -------------------------------------------------------------------------
 function updatePlay(dt) {
-  const D = dive.D, HALF = dive.HALF, h = tune.cruiseHeight, th = threat();
+  const D = dive.D;
   state.t += dt;
-  if (state.banner > 0) state.banner -= dt;
-  if (state.hintT > 0) state.hintT -= dt;
-  if (state.multT > 0) state.multT -= dt;
-  if (state.grace > 0) state.grace -= dt;
-  if (state.shake > 0) state.shake -= dt;
-  if (state.noBeaconT > 0) state.noBeaconT -= dt;
-  if (state.chToast > 0) state.chToast -= dt;
-  if (state.flash > 0) state.flash -= dt;
+  for (const k of ['banner', 'multT', 'grace', 'shake', 'noBeaconT', 'chToast', 'flash', 'muzzle']) if (state[k] > 0) state[k] -= dt;
   if (state.radio && (state.radio.t -= dt) <= 0) state.radio = null;
   updateFx(dt);
-  if (state.winT > 0) { state.winT -= dt; state.z -= tune.cruiseSpeed * dt * 0.5; if (state.winT <= 0) winDive(); return; }
-  if (state.turn > 0) { state.turn -= dt; if (state.turn <= 0) startPass(); return; }
-
-  // Steering: keys ease to a sideways speed; a drag moves Triton directly
-  const dir = (down.has('ArrowRight') || down.has('KeyD') ? 1 : 0) - (down.has('ArrowLeft') || down.has('KeyA') ? 1 : 0);
-  state.vx += (dir * stat.steerSpeed - state.vx) * Math.min(1, tune.steerResponse * dt);
-  let dx = state.vx * dt;
-  if (pointer.dx) { const m = pointer.dx * tune.touchSteer; dx += m; state.vx = 0.7 * state.vx + 0.3 * m / dt; pointer.dx = 0; }
-  state.x = Math.max(-HALF, Math.min(HALF, state.x + dx));
-  state.bank += ((dx / dt) * 0.045 - state.bank) * Math.min(1, 8 * dt);
-  state.z -= tune.cruiseSpeed * dt;
-  if (!state.boss) state.battery -= dt; // the battery holds during a boss fight
+  if (state.descent > 0) { updateDescent(dt); followCam(dt); return; }
+  if (state.winT > 0) {
+    state.winT -= dt; const f = fwd();
+    state.x += f.x * state.spd * 0.5 * dt; state.z += f.z * state.spd * 0.5 * dt; followCam(dt);
+    if (state.winT <= 0) winDive();
+    return;
+  }
+  state.time += dt;
+  steerTriton(dt);
+  followCam(dt);
+  if (!state.boss) state.battery -= dt * drain(); // the battery holds during a boss fight
   if (state.battery <= 0) { state.battery = 0; fail('Battery empty'); return; }
+  // the mission area: a note when Triton leaves it
+  if (Math.abs(state.x) > dive.M || Math.abs(state.z) > dive.M) {
+    state.outT += dt; if (!state.warned) { state.warned = true; radio('outside'); events.push({ type: 'outside' }); }
+  } else state.outT = 0;
 
   // Beacons: hold to carpet
   state.dropCd -= dt;
-  const drop = down.has('Space') || pointer.down;
+  const drop = down.has('KeyF') || down.has('KeyB') || touch.beacon !== null;
   if (drop && state.dropCd <= 0) {
     if (state.beacons > 0) {
-      const o = make('beacon', 1.3); o.position.set(state.x, h - 0.7, state.z + 0.6); dive.group.add(o);
-      falling.push({ obj: o, x: state.x, y: h - 0.7, z: state.z + 0.6, vx: state.vx * 0.3, vz: -tune.cruiseSpeed * tune.beaconCarry });
+      const f = fwd(), c = tune.beaconCarry * state.spd;
+      const o = make('beacon', 1.3); o.position.set(state.x, state.y - 0.7, state.z); dive.group.add(o);
+      falling.push({ obj: o, x: state.x, y: state.y - 0.7, z: state.z, vx: f.x * c, vz: f.z * c });
       state.beacons--; state.dropCd = tune.beaconInterval; if (falling.length % 3 === 0) sfx.drop();
-      state.hintT = Math.min(state.hintT, 1.5);
     } else if (state.noBeaconT <= 0) { state.noBeaconT = 1.2; sfx.jam(); }
   }
   for (const b of falling) {
-    b.vz *= Math.exp(-0.25 * dt);
+    const k = Math.exp(-0.25 * dt); b.vx *= k; b.vz *= k;
     b.x += (b.vx + D.current) * dt; b.z += b.vz * dt; b.y -= tune.sinkSpeed * dt;
     b.obj.position.set(b.x, b.y, b.z); b.obj.rotation.z = Math.sin(state.t * 9 + b.z) * 0.2;
     for (const m of mantas) {
       if (b.dead || m.flee > 0) continue;
-      if (Math.abs(b.y - m.obj.position.y) < 0.9 && Math.hypot(b.x - m.x, b.z - m.z) < 2.0) {
+      if (Math.abs(b.y - m.y) < 0.9 && Math.hypot(b.x - m.x, b.z - m.z) < 2.0) {
         b.dead = true; m.flee = 2.5; m.flash = 0.6; burst(b.x, b.y, b.z, 14, 0xff6a6a, 4);
-        penalty(tune.penaltyManta, m.x, m.obj.position.y + 1, m.z, 'Manta hit');
+        penalty(tune.penaltyManta, m.x, m.y + 1, m.z, 'Manta hit');
       }
     }
-    if (!b.dead && b.y <= 0.25) { b.dead = true; land(b); }
+    if (!b.dead && b.y <= floorAt(b.x, b.z) + 0.25) { b.dead = true; land(b); }
     if (b.dead && !b.kept) dive.group.remove(b.obj);
   }
   falling = falling.filter(b => !b.dead);
   checkScans();
 
-  // Sonar gun: auto-fire forward
+  // Sonar gun: the player fires it
   state.fireCd -= dt;
-  if (state.fireCd <= 0) {
-    state.fireCd = stat.fireInterval;
-    for (const a of state.pw.triple > 0 ? [-1, 0, 1] : [0]) { // triple shot fans out
-      const o = new THREE.Mesh(G.shot, M.shot); o.position.set(state.x, h - 0.1, state.z - 2.4); o.rotation.y = -a * tune.powerSpread; dive.group.add(o);
-      shots.push({ obj: o, x: state.x, y: h - 0.1, z: state.z - 2.4, d: 0, vx: a * tune.powerSpread * tune.shotSpeed });
-    }
-    sfx.shot();
-  }
-  for (const s of shots) {
-    s.z -= tune.shotSpeed * dt; s.d += tune.shotSpeed * dt; s.x += s.vx * dt; s.obj.position.set(s.x, s.y, s.z);
-    if (s.d > tune.shotRange) s.dead = true;
-    if (!s.dead && bossShot(s)) s.dead = true;
-    for (const e of enemies) {
-      if (s.dead || e.dead || !ROBOT[e.kind].air) continue;
-      if (Math.hypot(s.x - e.x, s.y - e.y, s.z - e.z) < tune.shotRadius + ROBOT[e.kind].r) {
-        s.dead = true; e.hp--; e.hitT = 0.15; burst(s.x, s.y, s.z, 6, 0x9ff7ff, 4);
-        if (e.hp <= 0) killRobot(e, 'gun');
-      }
-    }
-    for (const b of bubbles) {
-      if (s.dead || b.dead) continue;
-      if (Math.hypot(s.x - b.x, s.y - b.y, s.z - b.z) < tune.shotRadius + 0.5) {
-        s.dead = b.dead = true; burst(b.x, b.y, b.z, 10, 0xffb0a0, 4);
-        award(tune.scoreBubble, b.x, b.y + 1, b.z, '');
-      }
-    }
-    if (s.dead) dive.group.remove(s.obj);
-  }
-  shots = shots.filter(s => !s.dead);
-
-  // Robots appear ahead
-  while (plan.length && plan[0].z > state.z - tune.spawnAhead) {
-    const p = plan.shift();
-    if (p.kind === 'sentinel') spawnRobot('sentinel', p.x, p.z);
-    else spawnRobot(p.kind, p.x, p.z);
-  }
-  for (const e of enemies) {
-    if (e.dead) continue;
-    e.t += dt; if (e.hitT > 0) e.hitT -= dt;
-    const pulse = e.hitT > 0 ? 1.25 : 1;
-    if (e.kind === 'drone') {
-      // weaves side to side, then dashes at Triton when close
-      e.z += tune.droneSpeed * th * dt;
-      const gap = state.z - e.z;
-      if (gap > tune.droneDash) e.x += Math.cos(e.t * tune.droneWeaveRate) * tune.droneWeave * tune.droneWeaveRate * dt;
-      else if (gap > 2) e.x += Math.sign(state.x - e.x) * Math.min(Math.abs(state.x - e.x), tune.droneHoming * th * dt);
-      e.x = Math.max(-dive.HALF - 2, Math.min(dive.HALF + 2, e.x));
-      e.y = h + Math.sin(e.t * 2.2) * 0.4;
-      e.obj.position.set(e.x, e.y, e.z); e.obj.rotation.z += dt * 6;
-    } else if (e.kind === 'mine') {
-      e.y = e.baseY + Math.sin(e.t * 1.3) * 0.6;
-      e.obj.position.set(e.x, e.y, e.z); e.obj.rotation.y += dt * 0.8;
-      e.tether.position.set(e.x, 0, e.z); e.tether.scale.set(1, e.y - 0.6, 1);
-    } else if (e.kind === 'crawler') {
-      const t = e.target;
-      if (t && !t.scanned) {
-        const dxx = t.x - e.x, dzz = t.z - e.z, dist = Math.hypot(dxx, dzz);
-        if (dist > 0.8) {
-          e.x += dxx / dist * tune.crawlerSpeed * th * dt; e.z += dzz / dist * tune.crawlerSpeed * th * dt;
-          e.obj.rotation.y = Math.atan2(dxx, dzz); e.sitting = false;
-        } else { if (!e.sitting) { e.sitting = true; t.dirty = true; } e.obj.rotation.y += dt * 0.6; }
-      }
-      e.obj.position.set(e.x, Math.abs(Math.sin(e.t * 10)) * 0.06, e.z);
-    } else if (e.kind === 'sentinel') {
-      e.cd -= dt;
-      const dz = e.z - state.z;
-      e.obj.rotation.y = Math.atan2(state.x - e.x, state.z - e.z);
-      if (dz < -6 && dz > -tune.sentinelRange && e.cd <= 0) {
-        e.cd = tune.sentinelReload / th;
-        fireBubble(e.x, 2, e.z);
-      }
-    }
-    e.obj.scale.setScalar(ROBOT[e.kind].s * pulse * (e.armored ? 1.25 : 1));
-    if (ROBOT[e.kind].air) {
-      if (Math.hypot(e.x - state.x, e.y - h, e.z - state.z) < tune.hitRadius + ROBOT[e.kind].r) {
-        killRobotQuiet(e); hurt(state.x, h, state.z);
-      } else if (e.z > state.z + 25) removeRobot(e);
+  state.lock = aimTarget();
+  if ((down.has('Space') || touch.fire !== null) && state.fireCd <= 0) { state.fireCd = stat.fireInterval; fireGun(); }
+  updateShots(dt);
+  updateRobots(dt);
+  if (scene !== 'play') return;
+  // Hollowmark sends more robots in from the edge of the map now and then
+  if (!state.boss && (state.reT -= dt) <= 0) {
+    state.reT = tune.reinforceEvery / Math.sqrt(threat());
+    if (enemies.length < D.cap + state.survey * 2) {
+      const kind = D.reinforce[Math.floor(rng() * D.reinforce.length)], n = kind === 'drone' ? 2 : 1;
+      const MH = dive.M, u = rr(-MH + 10, MH - 10), side = Math.floor(rng() * 4);
+      const [x, z] = [[u, -MH - 4], [u, MH + 4], [-MH - 4, u], [MH + 4, u]][side];
+      for (let k = 0; k < n; k++) spawnRobot(kind, x + k * 3, z, kind === 'drone' ? { mode: 'chase', hunt: true } : { hx: x * 0.5, hz: z * 0.5 });
+      state.reN++; state.banner = 1.6; state.bannerText = 'Hollowmark reinforcements!';
+      if (state.reN === 1) radio('reinforce');
     }
   }
-  enemies = enemies.filter(e => !e.dead);
   if (state.boss) updateBoss(dt);
   if (scene !== 'play') return;
-  for (const b of bubbles) {
-    b.life -= dt; b.x += b.vx * dt; b.y += b.vy * dt; b.z += b.vz * dt;
-    b.obj.position.set(b.x, b.y, b.z); b.obj.rotation.x += dt * 3;
-    if (Math.hypot(b.x - state.x, b.y - h, b.z - state.z) < tune.hitRadius + 0.45) { b.dead = true; hurt(b.x, b.y, b.z); }
-    if (b.life <= 0) b.dead = true;
-    if (b.dead) dive.group.remove(b.obj);
-  }
-  bubbles = bubbles.filter(b => !b.dead);
+  updateBubbles(dt);
   if (scene !== 'play') return;
-
-  // Pickups
-  for (const p of pickups) {
-    p.t += dt; p.obj.position.y = h + Math.sin(p.t * 2) * 0.35; p.obj.rotation.y += dt * 1.5;
-    if (Math.hypot(p.x - state.x, p.z - state.z) < tune.pickupRadius) {
-      p.dead = true; dive.group.remove(p.obj); sfx.pickup(); burst(p.x, h, p.z, 24, 0xfff1a0, 5);
-      let label = '';
-      if (p.kind === 'crate') { state.beacons = Math.min(stat.beaconMax, state.beacons + tune.crateBeacons); label = `+${tune.crateBeacons} beacons`; }
-      if (p.kind === 'battery') { state.battery = Math.min(state.batteryMax, state.battery + 25); label = '+25 s battery'; }
-      if (p.kind === 'patch') { state.hull = Math.min(stat.hullMax, state.hull + 1); label = 'Hull patched'; }
-      pops.push({ x: p.x, y: h + 1.5, z: p.z, text: label, sub: '', color: '#bff7ff', t: 0 });
-      events.push({ type: 'pickup', kind: p.kind });
-    }
-  }
-  pickups = pickups.filter(p => !p.dead);
+  updatePickups(dt);
   updatePowers(dt);
   updateCritters(dt);
+  updateMantas(dt);
   checkChallenges(false);
-  // Mantas glide, turn at the edges, flee when hit
-  for (const m of mantas) {
-    const sp = tune.mantaSpeed * (m.flee > 0 ? 2.5 : 1);
-    if (m.flee > 0) m.flee -= dt; if (m.flash > 0) m.flash -= dt;
-    m.x += m.dir * sp * dt; if (Math.abs(m.x) > HALF + 5) m.dir = -Math.sign(m.x);
-    m.ph += dt * (m.flee > 0 ? 6 : 2.4);
-    m.obj.position.set(m.x, tune.mantaHeight + Math.sin(m.ph * 0.5) * 0.4, m.z);
-    m.obj.rotation.set(Math.sin(m.ph) * 0.12, Math.atan2(m.dir, 0), Math.sin(m.ph) * 0.25);
-  }
+  updateHints(dt);
 
-  // End of the strip: turn for the next pass; all scans done: the dive is complete
-  if (state.tasksDone >= state.tasksTotal && state.winT <= 0 && !state.boss && D.boss && !state.bossDone) { startBoss(); return; }
+  // All scans done: the boss comes, or the level is complete
   if (state.tasksDone >= state.tasksTotal && state.winT <= 0 && !state.boss) {
-    state.winT = 1.6; state.banner = 1.6; state.bannerText = 'All scans complete!';
+    if (D.boss && !state.bossDone) { startBoss(); return; }
+    state.winT = 2; state.banner = 2; state.bannerText = 'All scans complete!';
     for (const e of enemies) if (ROBOT[e.kind].air) { burst(e.x, e.y, e.z, 20, 0xffb030, 6); removeRobot(e); }
     enemies = enemies.filter(e => !e.dead);
-    return;
   }
-  if (state.z <= -dive.LEN) { state.turn = tune.turnTime; sfx.turn(); events.push({ type: 'pass', pass: state.pass }); }
 }
-function killRobotQuiet(e) { removeRobot(e); burst(e.x, e.y, e.z, 40, 0xffb030, 8); }
 
 // Where a beacon dropped now will land (the same motion the falling beacons follow)
 function landingPoint() {
-  const T = (tune.cruiseHeight - 0.95) / tune.sinkSpeed, k = 0.25, vz = -tune.cruiseSpeed * tune.beaconCarry;
-  return { x: state.x + (state.vx * 0.3 + dive.D.current) * T, z: state.z + 0.6 + vz * (1 - Math.exp(-k * T)) / k };
+  const f = fwd(), c = tune.beaconCarry * state.spd, k = 0.25;
+  const T = Math.max(0, (state.y - 0.95 - floorAt(state.x, state.z)) / tune.sinkSpeed), g = (1 - Math.exp(-k * T)) / k;
+  return { x: state.x + f.x * c * g + dive.D.current * T, z: state.z + f.z * c * g };
 }
 function land(b) {
-  const r = scanR();
+  const r = scanR(), y = floorAt(b.x, b.z);
   paint(b.x, b.z, r);
-  b.kept = true; b.obj.position.set(b.x, 0.25, b.z); b.obj.rotation.set(0, 0, 0);
+  b.kept = true; b.obj.position.set(b.x, y + 0.25, b.z); b.obj.rotation.set(0, 0, 0);
   landed.push(b);
   if (landed.length > 260) { dive.group.remove(landed.shift().obj); }
   const ring = rings.find(q => q.life <= 0) || rings[0];
-  ring.t = 0; ring.life = 0.7; ring.size = r; ring.mesh.position.set(b.x, 0.3, b.z); ring.mesh.visible = true;
+  ring.t = 0; ring.life = 0.7; ring.size = r; ring.mesh.position.set(b.x, y + 0.3, b.z); ring.mesh.visible = true;
   if (landed.length % 2 === 0) sfx.ping();
   for (const t of targets) if (!t.scanned && Math.hypot(t.x - b.x, t.z - b.z) < t.r + r + 1) t.dirty = true;
-  const wk = state.boss && bossWeakSpot(state.boss);
-  if (wk && Math.hypot(wk.x - b.x, wk.z - b.z) < tune.bossHitRadius) { burst(b.x, 1.5, b.z, 12, 0xff8a6a, 5, 2); bossHit(); }
   for (const c of corals) {
     if (Math.hypot(c.x - b.x, c.z - b.z) < tune.coralRadius) {
-      c.flash = 0.6; burst(c.x, 1, c.z, 16, 0xff6a8a, 4, 1);
-      penalty(tune.penaltyCoral, c.x, 2, c.z, 'Coral hit'); break;
-    }
-  }
-  for (const e of enemies) {
-    if (e.dead || ROBOT[e.kind].air) continue;
-    if (Math.hypot(e.x - b.x, e.z - b.z) < tune.knockRadius + ROBOT[e.kind].r * 0.5) {
-      e.hp--; e.hitT = 0.2; burst(e.x, 1, e.z, 10, 0x9ff7ff, 4);
-      if (e.hp <= 0) killRobot(e, 'beacon');
+      c.flash = 0.6; burst(c.x, y + 1, c.z, 16, 0xff6a8a, 4, 1);
+      penalty(tune.penaltyCoral, c.x, y + 2, c.z, 'Coral hit'); break;
     }
   }
 }
@@ -1373,35 +1692,54 @@ function updateFx(dt) {
   }
   for (const p of pops) p.t += dt;
   pops = pops.filter(p => p.t < 1.3);
+  if (!dive) return;
   for (const c of corals) if (c.flash > 0) { c.flash -= dt; c.obj.scale.setScalar(1 + Math.sin(c.flash * 30) * 0.15); }
   for (const t of targets) if (!t.scanned) t.ring.material.opacity = 0.45 + 0.4 * Math.sin(state.t * 4);
+  dive.texT -= dt;
+  if (dive.texDirty && dive.texT <= 0) { dive.floorTex.needsUpdate = true; dive.texDirty = false; dive.texT = 0.08; } // upload the painted floor at most ~12 times a second
 }
 
 // ---- Camera and world drawing --------------------------------------------------------------
 const tmpV = new THREE.Vector3();
-function placeTriton() {
-  const h = tune.cruiseHeight;
-  triton.position.set(state.x, h + Math.sin(state.t * 1.7) * 0.12, state.z);
-  triton.rotation.set(0.04, Math.PI, -state.bank * 0.28);
-  triton.visible = !(state.grace > 0 && Math.floor(state.grace * 12) % 2 === 0);
-  tritonBlob.position.set(state.x, 0.55, state.z - 0.3);
+// The chase camera trails behind Triton and rises a little when it dives, so the floor stays in view
+function followCam(dt) {
+  const hx = -Math.sin(state.yaw), hz = -Math.cos(state.yaw);
+  const want = { x: state.x - hx * tune.camBack, y: state.y + tune.camUp - state.pitch * 3, z: state.z - hz * tune.camBack };
+  want.y = Math.max(want.y, floorAt(want.x, want.z) + 1.2);
+  if (!state.cam) { state.cam = want; return; }
+  const k = Math.min(1, 6 * dt);
+  for (const a of ['x', 'y', 'z']) state.cam[a] += (want[a] - state.cam[a]) * k;
 }
-function aimCamera(fade = 0) {
-  const sh = state.shake > 0 ? state.shake * 0.8 : 0;
-  const cx = state.x * 0.6 + (sh ? Math.sin(state.t * 90) * sh : 0);
-  camera.position.set(cx, tune.cruiseHeight + 15 + (sh ? Math.cos(state.t * 77) * sh : 0), state.z + 15);
-  camera.lookAt(state.x * 0.6, 0, state.z - 13);
-  sun.position.set(state.x + 8, 40, state.z + 10); sun.target.position.set(state.x, 0, state.z - 10);
+function placeTriton() {
+  triton.position.set(state.x, state.y + Math.sin(state.t * 1.7) * 0.08, state.z);
+  triton.rotation.set(-state.pitch, Math.PI + state.yaw, state.bank * 0.6);
+  triton.visible = !(state.grace > 0 && Math.floor(state.grace * 12) % 2 === 0);
+  for (const w of wings) { // wings tilt and swing up as Triton climbs, down as it dives, opposite ways in a turn
+    const a = w.stab ? -state.climbIn * 0.5 : state.climbIn * 0.35 + w.side * state.turnIn * 0.28;
+    const z = w.side * (w.stab ? state.climbIn * 0.15 : state.climbIn * 0.32 - w.side * state.turnIn * 0.22);
+    w.pivot.rotation.x += (a - w.pivot.rotation.x) * 0.25; w.pivot.rotation.z += (z - w.pivot.rotation.z) * 0.25;
+  }
+  const fl = floorAt(state.x, state.z), alt = state.y - fl;
+  tritonBlob.position.set(state.x, fl + 0.08, state.z); tritonBlob.rotation.y = state.yaw;
+  tritonBlob.scale.set(1.6 + alt * 0.08, 1, 3.0 + alt * 0.12); tritonBlob.visible = alt < 18;
+}
+function aimCamera() {
+  if (!state.cam) followCam(0);
+  const sh = state.shake > 0 ? state.shake * 0.8 : 0, c = state.cam;
+  camera.position.set(c.x + (sh ? Math.sin(state.t * 90) * sh : 0), c.y + (sh ? Math.cos(state.t * 77) * sh : 0), c.z);
+  const hx = -Math.sin(state.yaw), hz = -Math.cos(state.yaw), f = fwd(), alt = state.y - floorAt(state.x, state.z);
+  camera.lookAt(state.x + hx * tune.camAhead, state.y - clamp(alt, 2, tune.camLook) + f.y * 7, state.z + hz * tune.camAhead);
+  camera.updateMatrixWorld();
+  sun.position.set(state.x + 8, state.y + 40, state.z + 10); sun.target.position.set(state.x, 0, state.z - 10);
   // snow wraps around the camera
-  const cz = camera.position.z;
+  const cx = camera.position.x, cy = camera.position.y, cz = camera.position.z;
+  const wrapTo = (v, c, h) => ((v - c + h) % (2 * h) + 2 * h) % (2 * h) - h + c;
   for (let i = 0; i < SNOW; i++) {
-    let z = sPos[i * 3 + 2];
-    if (z > cz + 4) z -= 110; else if (z < cz - 106) z += 110;
-    sPos[i * 3 + 2] = z; sPos[i * 3 + 1] -= 0.004; if (sPos[i * 3 + 1] < 0) sPos[i * 3 + 1] += 24;
-    sPos[i * 3] = ((sPos[i * 3] - cx + 30 + 0.003) % 60 + 60) % 60 - 30 + cx;
+    sPos[i * 3] = wrapTo(sPos[i * 3] + 0.003, cx, 30); sPos[i * 3 + 1] = wrapTo(sPos[i * 3 + 1] - 0.004, cy, 14);
+    sPos[i * 3 + 2] = wrapTo(sPos[i * 3 + 2], cz, 55);
   }
   sGeo.attributes.position.needsUpdate = true;
-  rays.forEach((r, i) => r.position.set(cx - 12 + i * 5, 22, cz - 25 - (i % 3) * 18));
+  rays.forEach((r, i) => r.position.set(cx - 12 + i * 5, cy + 16, cz - 25 - (i % 3) * 18));
 }
 function drawWorld() {
   if (!dive) return;
@@ -1409,8 +1747,10 @@ function drawWorld() {
   renderer.render(world3, camera);
 }
 function project(x, y, z) {
-  tmpV.set(x, y, z).project(camera);
-  return { x: (tmpV.x + 1) / 2 * W, y: (1 - tmpV.y) / 2 * H, vis: tmpV.z < 1 };
+  tmpV.set(x, y, z).applyMatrix4(camera.matrixWorldInverse);
+  const vis = tmpV.z < -0.3;
+  tmpV.applyMatrix4(camera.projectionMatrix);
+  return { x: (tmpV.x + 1) / 2 * W, y: (1 - tmpV.y) / 2 * H, vis };
 }
 
 // ---- HUD pieces, all drawn ---------------------------------------------------------------
@@ -1467,8 +1807,215 @@ function pauseButton() {
   ctx.fillStyle = '#e9f1f7'; ctx.fillRect(PAUSE_BTN.x - 9, PAUSE_BTN.y - 11, 6, 22); ctx.fillRect(PAUSE_BTN.x + 3, PAUSE_BTN.y - 11, 6, 22);
 }
 
+// A circle lying on the floor, drawn through the camera; from..to is the share of it to draw
+function floorCircle(x, z, r, from = 0, to = 1, lift = 0.35) {
+  ctx.beginPath(); let on = false;
+  const n = Math.max(12, Math.round(48 * (to - from)));
+  for (let i = 0; i <= n; i++) {
+    const a = -Math.PI / 2 + (from + (to - from) * i / n) * Math.PI * 2, px = x + Math.cos(a) * r, pz = z + Math.sin(a) * r;
+    const p = project(px, floorAt(px, pz) + lift, pz);
+    if (!p.vis) { on = false; continue; }
+    if (on) ctx.lineTo(p.x, p.y); else { ctx.moveTo(p.x, p.y); on = true; }
+  }
+}
+// Where a point lies relative to Triton's heading: x to the right, y ahead (metres)
+function rel(x, z) {
+  const dx = x - state.x, dz = z - state.z, c = Math.cos(state.yaw), s = Math.sin(state.yaw);
+  return { x: dx * c - dz * s, y: -(dx * s + dz * c) };
+}
+// An arrow at the screen's edge pointing to something off screen; false when it is on screen
+function edgeArrow(x, y, z, col, label) {
+  const p = project(x, y, z);
+  if (p.vis && p.x > 40 && p.x < W - 40 && p.y > 160 && p.y < H - 300) return false;
+  const r = rel(x, z), a = Math.atan2(r.x, r.y), d = Math.hypot(r.x, r.y);
+  const cx = W / 2, cy = H * 0.46, px = cx + Math.sin(a) * (W / 2 - 70), py = cy - Math.cos(a) * H * 0.26;
+  ctx.save(); ctx.translate(px, py); ctx.rotate(a);
+  ctx.beginPath(); ctx.moveTo(0, -22); ctx.lineTo(16, 8); ctx.lineTo(0, 2); ctx.lineTo(-16, 8); ctx.closePath();
+  ctx.fillStyle = col; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = 'rgba(0,0,0,0.5)'; ctx.stroke();
+  ctx.restore();
+  text(`${label} ${Math.round(d)} m`, px, py + 34, 17, col, 'center', '800');
+  return true;
+}
+// The radar: heading up, Triton in the middle
+function drawRadar(cx, cy, R) {
+  const k = R / tune.radarRange, toR = (x, z) => { const r = rel(x, z); return { x: cx + r.x * k, y: cy - r.y * k, d: Math.hypot(r.x, r.y) * k }; };
+  ctx.save();
+  ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI * 2); ctx.fillStyle = 'rgba(4,18,42,0.72)'; ctx.fill();
+  ctx.lineWidth = 2; ctx.strokeStyle = 'rgba(95,245,224,0.5)'; ctx.stroke(); ctx.clip();
+  ctx.strokeStyle = 'rgba(95,245,224,0.15)'; ctx.beginPath(); ctx.arc(cx, cy, R / 2, 0, Math.PI * 2); ctx.stroke();
+  const MH = dive.M; // the mission area
+  ctx.beginPath();
+  [[-MH, -MH], [MH, -MH], [MH, MH], [-MH, MH]].forEach(([x, z], i) => { const p = toR(x, z); i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y); });
+  ctx.closePath(); ctx.setLineDash([6, 5]); ctx.strokeStyle = '#ffb347'; ctx.lineWidth = 2; ctx.stroke(); ctx.setLineDash([]);
+  const dot = (x, z, r, col, edge) => {
+    let p = toR(x, z);
+    if (p.d > R - 6) { if (!edge) return; const s = (R - 6) / p.d; p = { x: cx + (p.x - cx) * s, y: cy + (p.y - cy) * s }; }
+    ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, Math.PI * 2); ctx.fillStyle = col; ctx.fill();
+  };
+  for (const p of pickups) dot(p.x, p.z, 2.5, '#cfe3ef');
+  for (const p of powers) dot(p.x, p.z, 4, POWER[p.kind].css);
+  for (const t of targets) dot(t.x, t.z, t.scanned ? 3 : 6, t.scanned ? TEAL : t.jammed ? '#ff6a5a' : GOLD, !t.scanned);
+  for (const c of critters) if (!c.done && Math.hypot(c.x - state.x, c.z - state.z) < 60) dot(c.x, c.z, 4, '#9fffb0');
+  for (const e of enemies) dot(e.x, e.z, e.mode === 'chase' || e.mode === 'wind' || e.mode === 'dash' || e.mode === 'armed' ? 4.5 : 3.2, '#ff5a4a');
+  if (state.boss) dot(state.boss.x, state.boss.z, 8, '#ff3a26', true);
+  ctx.restore();
+  ctx.beginPath(); ctx.moveTo(cx, cy - 10); ctx.lineTo(cx + 7, cy + 7); ctx.lineTo(cx, cy + 3); ctx.lineTo(cx - 7, cy + 7); ctx.closePath();
+  ctx.fillStyle = '#ffffff'; ctx.fill();
+}
+// The touch controls (they also show the keys until a touch is seen)
+function drawControls() {
+  const T = touch.used, s = touch.stick;
+  { // steering stick
+    const bx = s ? s.ox : 140, by = s ? s.oy : H - 196;
+    ctx.globalAlpha = s ? 0.95 : 0.55;
+    ctx.beginPath(); ctx.arc(bx, by, 72, 0, Math.PI * 2); ctx.fillStyle = 'rgba(4,18,42,0.45)'; ctx.fill();
+    ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(255,255,255,0.5)'; ctx.stroke();
+    const kx = s ? clamp(s.x - s.ox, -72, 72) : 0, ky = s ? clamp(s.y - s.oy, -72, 72) : 0;
+    ctx.beginPath(); ctx.arc(bx + kx, by + ky, 30, 0, Math.PI * 2); ctx.fillStyle = 'rgba(233,241,247,0.85)'; ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,0.7)';
+    for (const [ax, ay, r] of [[0, -1, 0], [1, 0, Math.PI / 2], [0, 1, Math.PI], [-1, 0, -Math.PI / 2]]) {
+      ctx.save(); ctx.translate(bx + ax * 54, by + ay * 54); ctx.rotate(r);
+      ctx.beginPath(); ctx.moveTo(0, -7); ctx.lineTo(7, 4); ctx.lineTo(-7, 4); ctx.closePath(); ctx.fill(); ctx.restore();
+    }
+    ctx.globalAlpha = 1;
+    if (!s) text(T ? 'DRAG TO STEER' : 'WASD · ARROWS', bx, by + 96, 15, '#cfe3ef', 'center', '800');
+  }
+  { // speed slider
+    const b = thrBar(), h = b.y1 - b.y0, max = stat.maxSpeed, min = tune.minSpeed;
+    const fs = clamp((state.spd - min) / (max - min), 0, 1), ft = clamp((state.tspd - min) / (max - min), 0, 1);
+    roundRect(b.x - 18, b.y0, 36, h, 18, 'rgba(4,18,42,0.6)', 'rgba(255,255,255,0.35)');
+    roundRect(b.x - 12, b.y1 - 6 - (h - 12) * fs, 24, (h - 12) * fs + 6, 12, 'rgba(95,245,224,0.55)');
+    const ky = b.y1 - 6 - (h - 12) * ft;
+    roundRect(b.x - 26, ky - 9, 52, 18, 9, '#e9f1f7');
+    text('SPEED', b.x, b.y0 - 22, 15, '#cfe3ef', 'center', '800');
+    text(`${state.spd.toFixed(0)} m/s`, b.x, b.y1 + 22, 15, '#ffffff', 'center', '800');
+    if (!T) text('E ↑  Q ↓', b.x, b.y1 + 44, 14, '#9fc3d8', 'center', '700');
+  }
+  { // beacon button
+    const b = beaconBtn(), on = touch.beacon !== null || down.has('KeyF') || down.has('KeyB');
+    ctx.beginPath(); ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
+    ctx.fillStyle = on ? 'rgba(95,245,224,0.45)' : 'rgba(4,18,42,0.6)'; ctx.fill();
+    ctx.lineWidth = 4; ctx.strokeStyle = state.beacons ? TEAL : '#ff6a5a'; ctx.stroke();
+    beaconIcon(b.x - 18, b.y - 4);
+    text(String(state.beacons), b.x + 14, b.y - 2, 26, state.beacons ? '#ffffff' : '#ff6a5a', 'left', '800');
+    text(T ? 'BEACON' : 'BEACON · F', b.x, b.y + 30, 13, '#cfe3ef', 'center', '800');
+  }
+  { // fire button
+    const b = fireBtn(), on = touch.fire !== null || down.has('Space');
+    ctx.beginPath(); ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
+    ctx.fillStyle = on ? 'rgba(255,90,74,0.55)' : 'rgba(60,10,10,0.55)'; ctx.fill();
+    ctx.lineWidth = 5; ctx.strokeStyle = state.pw.triple > 0 ? POWER.triple.css : '#ff6a5a'; ctx.stroke();
+    ctx.beginPath(); ctx.arc(b.x, b.y - 8, 20, 0, Math.PI * 2); ctx.lineWidth = 3; ctx.strokeStyle = '#ffffff'; ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(b.x - 30, b.y - 8); ctx.lineTo(b.x + 30, b.y - 8); ctx.moveTo(b.x, b.y - 38); ctx.lineTo(b.x, b.y + 22); ctx.stroke();
+    text(T ? 'FIRE' : 'FIRE · SPACE', b.x, b.y + 46, 15, '#ffffff', 'center', '800');
+  }
+}
+
 function drawHud() {
   const D = dive.D;
+  if (state.descent > 0) { // the descent: water darkening, the depth counting up
+    const k = 1 - state.descent / tune.descentTime, e = k * k * (3 - 2 * k);
+    pauseButton();
+    text(`LEVEL ${state.dive + 1} OF ${CONFIG.levels.length}`, W / 2, H * 0.2, 20, TEAL, 'center', '800');
+    text(D.name, W / 2, H * 0.2 + 48, 46, '#ffffff', 'center', '800');
+    text('DESCENDING', W / 2, H * 0.2 + 116, 22, '#cfe3ef', 'center', '800');
+    text(`${Math.round(D.depth * e)} m`, W / 2, H * 0.2 + 172, 64, '#ffffff', 'center', '800');
+    roundRect(W / 2 - 160, H * 0.2 + 220, 320, 12, 6, 'rgba(255,255,255,0.15)');
+    roundRect(W / 2 - 160, H * 0.2 + 220, 320 * e, 12, 6, TEAL);
+    ctx.globalAlpha = 0.6 + 0.4 * Math.sin(state.t * 3);
+    text('Tap to skip', W / 2, H - 120, 22, '#ffffff', 'center', '700'); ctx.globalAlpha = 1;
+    return;
+  }
+  const playing = state.winT <= 0;
+  // every target ring on screen fills up as it is painted: full = scanned
+  const open = targets.filter(t => !t.scanned);
+  const next = open.sort((a, b) => Math.hypot(a.x - state.x, a.z - state.z) - Math.hypot(b.x - state.x, b.z - state.z))[0];
+  for (const t of targets) {
+    if (t.scanned) continue;
+    const dist = Math.hypot(t.x - state.x, t.z - state.z); if (dist > 110) continue;
+    const R = t.r + 0.6, c = project(t.x, floorAt(t.x, t.z) + 0.35, t.z); if (!c.vis) continue;
+    const col = t.jammed ? '#ff6a5a' : t.prog > 0 ? TEAL : GOLD;
+    ctx.lineWidth = clamp(260 / dist, 3, 9);
+    ctx.strokeStyle = 'rgba(0,0,0,0.35)'; floorCircle(t.x, t.z, R); ctx.stroke();
+    if (t.prog > 0) { ctx.strokeStyle = col; floorCircle(t.x, t.z, R, 0, t.prog); ctx.stroke(); }
+    else { ctx.strokeStyle = 'rgba(255,210,58,0.5)'; floorCircle(t.x, t.z, R); ctx.stroke(); }
+    const top = project(t.x, floorAt(t.x, t.z) + 2.5, t.z);
+    if (t.prog > 0 || t === next || t.jammed) {
+      const ty = top.y - 10;
+      roundRect(c.x - 50, ty - 16, 100, 32, 16, 'rgba(4,18,42,0.8)', col);
+      text(t.jammed ? 'DRILLED!' : `${Math.floor(t.prog * 100)}%`, c.x, ty + 1, t.jammed ? 16 : 20, t.jammed ? '#ff8a7a' : '#ffffff', 'center', '800');
+      if (t.jammed) text('Shoot the crawler', c.x, ty - 30, 16, '#ff8a7a', 'center', '800');
+    }
+  }
+  // where the beacons will land: the circle each one paints
+  if (playing) {
+    const L = landingPoint(), r = scanR(), on = down.has('KeyF') || down.has('KeyB') || touch.beacon !== null;
+    floorCircle(L.x, L.z, r, 0, 1, 0.3);
+    if (on) { ctx.fillStyle = state.pw.sonar > 0 ? 'rgba(208,127,255,0.25)' : 'rgba(95,245,224,0.22)'; ctx.fill(); }
+    ctx.setLineDash(on ? [] : [10, 8]); ctx.lineWidth = 3; ctx.strokeStyle = on ? TEAL : 'rgba(255,255,255,0.7)'; ctx.stroke(); ctx.setLineDash([]);
+  }
+  drawCritters();
+  // robots: alert marks, health bars, and the one the gun locks onto
+  for (const e of enemies) {
+    const R = ROBOT[e.kind], s = project(e.x, e.y + R.cy + R.r + 0.8, e.z); if (!s.vis) continue;
+    const dist = Math.hypot(e.x - state.x, e.y - state.y, e.z - state.z); if (dist > 80) continue;
+    if (e.mode === 'wind') text('!', s.x, s.y - 14, 34, '#ff3a26', 'center', '800');
+    else if (e.alert > 0) text('!', s.x, s.y - 10, 26, '#ffd23a', 'center', '800');
+    if (e.hp < e.hpMax) {
+      roundRect(s.x - 22, s.y, 44, 7, 3, 'rgba(0,0,0,0.5)');
+      roundRect(s.x - 22, s.y, 44 * e.hp / e.hpMax, 7, 3, '#ff6a5a');
+    }
+  }
+  // off-screen threats: a red mark at the edge for robots hunting Triton
+  for (const e of enemies) {
+    if (!(e.mode === 'wind' || e.mode === 'dash' || e.mode === 'armed')) continue;
+    const s = project(e.x, e.y, e.z); if (s.vis && s.x > 0 && s.x < W && s.y > 0 && s.y < H) continue;
+    const r = rel(e.x, e.z), a = Math.atan2(r.x, r.y);
+    ctx.globalAlpha = 0.5 + 0.5 * Math.sin(state.t * 14);
+    ctx.save(); ctx.translate(W / 2 + Math.sin(a) * (W / 2 - 30), H * 0.46 - Math.cos(a) * H * 0.34); ctx.rotate(a);
+    ctx.beginPath(); ctx.moveTo(0, -16); ctx.lineTo(14, 8); ctx.lineTo(-14, 8); ctx.closePath(); ctx.fillStyle = '#ff3a26'; ctx.fill(); ctx.restore();
+    ctx.globalAlpha = 1;
+  }
+  if (state.lock && playing) { // lock-on brackets
+    const s = project(state.lock.x, state.lock.y, state.lock.z);
+    if (s.vis) {
+      const r = clamp(900 / state.lock.d, 18, 46);
+      ctx.strokeStyle = '#ff6a5a'; ctx.lineWidth = 3;
+      for (const [sx, sy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+        ctx.beginPath(); ctx.moveTo(s.x + sx * r, s.y + sy * r * 0.4); ctx.lineTo(s.x + sx * r, s.y + sy * r); ctx.lineTo(s.x + sx * r * 0.4, s.y + sy * r); ctx.stroke();
+      }
+    }
+  }
+  if (playing) { // the crosshair, where the nose points
+    const f = fwd(), p = project(state.x + f.x * 24, state.y + f.y * 24, state.z + f.z * 24);
+    if (p.vis) {
+      ctx.strokeStyle = state.lock ? '#ff6a5a' : 'rgba(255,255,255,0.8)'; ctx.lineWidth = 2.5;
+      ctx.beginPath(); ctx.arc(p.x, p.y, 16, 0, Math.PI * 2); ctx.stroke();
+      ctx.beginPath(); for (const [a, b, c, d] of [[-26, 0, -10, 0], [10, 0, 26, 0], [0, -26, 0, -10], [0, 10, 0, 26]]) { ctx.moveTo(p.x + a, p.y + b); ctx.lineTo(p.x + c, p.y + d); } ctx.stroke();
+    }
+  }
+  // power-ups: labels on the ones floating nearby
+  for (const p of powers) {
+    const c = project(p.x, p.y + 1.6, p.z); if (!c.vis || !p.obj.visible) continue;
+    if (Math.hypot(p.x - state.x, p.z - state.z) > 60) continue;
+    text(POWER[p.kind].name.toUpperCase(), c.x, c.y, 16, POWER[p.kind].css, 'center', '800');
+  }
+  // pointers to what is off screen: the next scan, the boss, the way back in
+  const outside = state.outT > 0;
+  if (playing && outside) edgeArrow(0, state.y, 0, '#ffb347', 'BACK');
+  else if (playing && state.boss) edgeArrow(state.boss.x, state.boss.y, state.boss.z, '#ff6a5a', 'BOSS');
+  else if (playing && next) edgeArrow(next.x, floorAt(next.x, next.z), next.z, next.jammed ? '#ff6a5a' : GOLD, 'SCAN');
+  drawBossHud();
+  // pops
+  for (const p of pops) {
+    const s = project(p.x, p.y + p.t * 2, p.z); if (!s.vis) continue;
+    ctx.globalAlpha = Math.max(0, 1 - p.t / 1.3);
+    if (p.coin) { coinIcon(s.x - 26, s.y, 11); text(p.text, s.x - 10, s.y, 26, p.color, 'left', '800'); }
+    else text(p.text, s.x, s.y, 30, p.color, 'center', '800');
+    if (p.sub) text(p.sub, s.x, s.y + 26, 16, '#ffffff');
+    ctx.globalAlpha = 1;
+  }
+
   // top bar
   roundRect(14, 14, W - 100, 108, 18, PANEL);
   text(String(state.score), 36, 52, 44, '#ffffff', 'left', '700');
@@ -1480,81 +2027,31 @@ function drawHud() {
   for (let k = 0; k < stat.hullMax; k++) shieldIcon(286 + k * 34, 50, k < state.hull);
   batteryIcon(270, 80, 120, 24, state.battery / state.batteryMax);
   text(`${Math.ceil(state.battery)}s`, 410, 92, 18, '#cfe3ef', 'left');
-  beaconIcon(480, 52); text(String(state.beacons), 500, 54, 30, state.beacons ? '#ffffff' : '#ff6a5a', 'left', '700');
-  text(`${D.depth} m`, 600 - 50, 92, 18, '#9fc3d8', 'right');
+  text(`${Math.round(D.depth - (state.y - floorAt(state.x, state.z)))} m`, 610, 52, 26, '#ffffff', 'right', '800');
+  text(`${(state.y - floorAt(state.x, state.z)).toFixed(0)} m above floor`, 610, 92, 15, '#9fc3d8', 'right');
   pauseButton();
-  // tasks
-  const rows = [['vent', 'Vents'], ['nodules', 'Nodule fields'], ['wreck', 'Wreck']].filter(([k]) => targets.some(t => t.kind === k));
-  const ph = 84 + rows.length * 38;
-  roundRect(14, 134, 300, ph, 16, PANEL);
-  text(state.boss ? 'GOAL: DEFEAT THE BOSS' : 'GOAL: SCAN ALL TARGETS', 32, 158, 16, state.boss ? '#ff8a7a' : GOLD, 'left', '800');
-  rows.forEach(([k, name], i) => {
-    const all = targets.filter(t => t.kind === k), done = all.filter(t => t.scanned).length, jam = all.some(t => t.jammed);
-    const y = 194 + i * 38;
-    taskIcon(k, 44, y, done === all.length ? TEAL : '#e9f1f7');
-    text(`${name} ${done}/${all.length}`, 68, y, 22, done === all.length ? TEAL : jam ? '#ff8a7a' : '#ffffff', 'left');
-    check(286, y, done === all.length, jam);
-  });
-  { // progress toward the end of the dive
-    const y = 134 + ph - 30, frac = state.tasksDone / state.tasksTotal;
-    roundRect(30, y - 8, 180, 16, 8, 'rgba(255,255,255,0.12)');
-    if (frac > 0) roundRect(30, y - 8, 180 * frac, 16, 8, TEAL);
-    text(`${state.tasksDone}/${state.tasksTotal} · pass ${state.pass}`, 222, y, 16, '#cfe3ef', 'left', '700');
+  // tasks (the boss panel takes their place in a boss fight)
+  if (!state.boss) {
+    const rows = [['vent', 'Vents'], ['nodules', 'Nodule fields'], ['wreck', 'Wrecks']].filter(([k]) => targets.some(t => t.kind === k));
+    const ph = 84 + rows.length * 38;
+    roundRect(14, 134, 300, ph, 16, PANEL);
+    text(D.boss && state.tasksDone >= state.tasksTotal ? 'GOAL: DEFEAT THE BOSS' : 'GOAL: SCAN ALL TARGETS', 32, 158, 16, GOLD, 'left', '800');
+    rows.forEach(([k, name], i) => {
+      const all = targets.filter(t => t.kind === k), done = all.filter(t => t.scanned).length, jam = all.some(t => t.jammed);
+      const y = 194 + i * 38;
+      taskIcon(k, 44, y, done === all.length ? TEAL : '#e9f1f7');
+      text(`${name} ${done}/${all.length}`, 68, y, 22, done === all.length ? TEAL : jam ? '#ff8a7a' : '#ffffff', 'left');
+      check(286, y, done === all.length, jam);
+    });
+    const y = 134 + ph - 30, frac = state.tasksDone / state.tasksTotal, m = Math.floor(state.time / 60), s = Math.floor(state.time % 60);
+    roundRect(30, y - 8, 160, 16, 8, 'rgba(255,255,255,0.12)');
+    if (frac > 0) roundRect(30, y - 8, 160 * frac, 16, 8, TEAL);
+    text(`${state.tasksDone}/${state.tasksTotal} · ${m}:${String(s).padStart(2, '0')}`, 202, y, 16, '#cfe3ef', 'left', '700');
   }
-  // coins
-  roundRect(W - 150, 134, 136, 46, 16, PANEL);
-  coinIcon(W - 124, 157, 13); text(String(wallet.coins), W - 102, 158, 24, GOLD, 'left', '800');
-  const playing = state.turn <= 0 && state.winT <= 0;
-  // where the beacons will land: the circle each one paints
-  if (playing) {
-    const L = landingPoint(), r = scanR(), c = project(L.x, 0.3, L.z);
-    const rx = Math.abs(project(L.x + r, 0.3, L.z).x - c.x), ry = Math.abs(project(L.x, 0.3, L.z - r).y - c.y);
-    const on = down.has('Space') || pointer.down;
-    ctx.beginPath(); ctx.ellipse(c.x, c.y, rx, ry, 0, 0, Math.PI * 2);
-    if (on) { ctx.fillStyle = state.pw.sonar > 0 ? 'rgba(208,127,255,0.25)' : 'rgba(95,245,224,0.22)'; ctx.fill(); }
-    ctx.setLineDash(on ? [] : [10, 8]); ctx.lineWidth = 3; ctx.strokeStyle = on ? TEAL : 'rgba(255,255,255,0.7)'; ctx.stroke(); ctx.setLineDash([]);
-    ctx.beginPath(); ctx.moveTo(c.x - 8, c.y); ctx.lineTo(c.x + 8, c.y); ctx.moveTo(c.x, c.y - 6); ctx.lineTo(c.x, c.y + 6);
-    ctx.lineWidth = 2; ctx.strokeStyle = on ? TEAL : 'rgba(255,255,255,0.8)'; ctx.stroke();
-  }
-  // every ring ahead fills up as it is painted: full = scanned
-  const next = targets.filter(t => !t.scanned && t.z < state.z + 2).sort((a, b) => b.z - a.z)[0];
-  for (const t of targets) {
-    if (t.scanned || t.z < state.z - 130 || t.z > state.z + 16) continue;
-    const R = t.r + 0.6, c = project(t.x, 0.35, t.z); if (!c.vis) continue;
-    const rx = Math.abs(project(t.x + R, 0.35, t.z).x - c.x), ry = Math.abs(project(t.x, 0.35, t.z - R).y - c.y);
-    if (c.y + ry < 190 || c.y - ry > H) continue;
-    const col = t.jammed ? '#ff6a5a' : t.prog > 0 ? TEAL : GOLD;
-    ctx.lineWidth = Math.max(4, Math.min(10, rx * 0.09));
-    ctx.strokeStyle = 'rgba(0,0,0,0.35)'; ctx.beginPath(); ctx.ellipse(c.x, c.y, rx, ry, 0, 0, Math.PI * 2); ctx.stroke();
-    if (t.prog > 0) { ctx.strokeStyle = col; ctx.beginPath(); ctx.ellipse(c.x, c.y, rx, ry, 0, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * t.prog); ctx.stroke(); }
-    const ty = c.y - ry - 20, pct = `${Math.floor(t.prog * 100)}%`;
-    if (t.prog > 0 || t === next) {
-      roundRect(c.x - 40, ty - 16, 80, 32, 16, 'rgba(4,18,42,0.8)', col);
-      text(t.jammed ? 'JAMMED' : pct, c.x, ty + 1, t.jammed ? 15 : 20, t.jammed ? '#ff8a7a' : '#ffffff', 'center', '800');
-    }
-    if (t === next && ty > 220) { // the next one also gets a bouncing arrow
-      const y = ty - 26 + Math.sin(state.t * 6) * 6;
-      ctx.beginPath(); ctx.moveTo(c.x - 16, y - 20); ctx.lineTo(c.x + 16, y - 20); ctx.lineTo(c.x, y); ctx.closePath();
-      ctx.fillStyle = t.jammed ? '#ff6a5a' : GOLD; ctx.fill();
-      text(t.jammed ? 'CRAWLER: DROP ON IT' : 'SCAN', c.x, y - 36, 20, t.jammed ? '#ff6a5a' : GOLD, 'center', '800');
-    }
-  }
-  if (!next && state.tasksDone < state.tasksTotal && playing) {
-    roundRect(W / 2 - 250, H - 250, 500, 50, 14, PANEL);
-    text('No targets left on this pass: next pass coming', W / 2, H - 225, 20, '#cfe3ef');
-  }
-  // target markers off screen ahead: arrows on the floor ring are enough; show jam hint
-  if (state.jammed > 0 && state.t % 2 < 1.4) {
-    roundRect(W / 2 - 230, H - 310, 460, 50, 14, 'rgba(90,10,10,0.7)');
-    text('A crawler jams a target: drop beacons on it!', W / 2, H - 285, 20, '#ffd0c8');
-  }
-  drawCritters();
-  // power-ups: labels on the ones ahead, timers for the ones running
-  for (const p of powers) {
-    const c = project(p.x, tune.cruiseHeight + 1.6, p.z); if (!c.vis || c.y < 200 || !p.obj.visible) continue;
-    text(POWER[p.kind].name.toUpperCase(), c.x, c.y, 16, POWER[p.kind].css, 'center', '800');
-  }
-  let py = 192;
+  drawRadar(W - 108, 232, 92);
+  roundRect(W - 150, 334, 136, 44, 16, PANEL);
+  coinIcon(W - 124, 356, 13); text(String(wallet.coins), W - 102, 357, 24, GOLD, 'left', '800');
+  let py = 388;
   for (const k in POWER) {
     const left = state.pw[k]; if (left <= 0) continue;
     const P = POWER[k], full = k === 'shield' ? tune.shieldTime : tune.powerTime;
@@ -1564,47 +2061,42 @@ function drawHud() {
     roundRect(W - 108, py + 15, 84 * Math.min(1, left / full), 10, 5, P.css);
     py += 48;
   }
-  drawBossHud();
-  // pops
-  for (const p of pops) {
-    const s = project(p.x, p.y + p.t * 2, p.z); if (!s.vis) continue;
-    ctx.globalAlpha = Math.max(0, 1 - p.t / 1.3);
-    if (p.coin) { coinIcon(s.x - 26, s.y, 11); text(p.text, s.x - 10, s.y, 26, p.color, 'left', '800'); }
-    else text(p.text, s.x, s.y, 30, p.color, 'center', '800');
-    if (p.sub) text(p.sub, s.x, s.y + 26, 16, '#ffffff');
-    ctx.globalAlpha = 1;
+  if (playing) drawControls();
+
+  // messages
+  if (outside) {
+    const a = 0.75 + 0.25 * Math.sin(state.t * 8);
+    ctx.globalAlpha = a; roundRect(40, H * 0.3 - 44, W - 80, 88, 20, 'rgba(120,50,0,0.88)', '#ffb347'); ctx.globalAlpha = 1;
+    text('OUTSIDE THE MISSION AREA', W / 2, H * 0.3 - 12, 28, '#ffffff', 'center', '800');
+    text('Turn back: follow the orange arrow', W / 2, H * 0.3 + 22, 19, '#ffe2bf', 'center', '700');
   }
   if (state.chToast > 0) {
     ctx.globalAlpha = Math.min(1, state.chToast * 2);
-    roundRect(60, 348, W - 120, 74, 18, 'rgba(10,60,56,0.92)', TEAL);
-    text('CHALLENGE DONE', W / 2, 370, 16, TEAL, 'center', '800');
-    text(`${state.chToastText}  +${state.chToastCoins}`, W / 2, 400, 22, '#ffffff', 'center', '800');
+    roundRect(60, 440, W - 220, 74, 18, 'rgba(10,60,56,0.92)', TEAL);
+    text('CHALLENGE DONE', (W - 100) / 2, 462, 16, TEAL, 'center', '800');
+    text(`${state.chToastText}  +${state.chToastCoins}`, (W - 100) / 2, 492, 20, '#ffffff', 'center', '800');
     ctx.globalAlpha = 1;
   }
-  if (state.radio) { // a radio call, above the bottom hints
+  let msgTop = H - 330;
+  if (state.radio) { // a radio call, above the controls
     const r = state.radio, a = Math.min(1, r.t * 2, (4.5 - r.t) * 5);
-    message(r.who, r.text, 30, H - (state.boss ? 250 : 330), W - 60, 19, a);
+    const h = Math.max(96, 52 + wrap(r.text, 19, W - 140 - 120).length * 27);
+    msgTop -= h; message(r.who, r.text, 30, msgTop, W - 140, 19, a); msgTop -= 12;
+  }
+  if (state.hint && playing) {
+    const h = state.hint, a = Math.min(1, h.t * 3);
+    ctx.globalAlpha = a; roundRect(30, msgTop - 92, W - 140, 92, 20, 'rgba(15,51,128,0.88)', TEAL);
+    text(h.t1, 30 + (W - 140) / 2, msgTop - 60, 24, '#ffffff', 'center', '800');
+    text(h.t2, 30 + (W - 140) / 2, msgTop - 28, 18, '#cfe3ef', 'center', '600');
+    ctx.globalAlpha = 1;
   }
   if (state.flash > 0) { ctx.fillStyle = `rgba(255,255,255,${state.flash * 2.4})`; ctx.fillRect(0, 0, W, H); }
-  if (state.noBeaconT > 0) text('Out of beacons: grab a crate', W / 2, H - 300, 26, '#ff8a7a', 'center', '700');
-  if (state.hintT > 0) {
-    ctx.globalAlpha = Math.min(1, state.hintT);
-    roundRect(60, H - 190, W - 120, 120, 20, PANEL);
-    text('Steer the white circle onto a yellow ring', W / 2, H - 150, 24, '#ffffff', 'center', '700');
-    text('then hold until the ring is full', W / 2, H - 110, 21, '#cfe3ef');
-    ctx.globalAlpha = 1;
-  }
+  if (state.noBeaconT > 0) text('Out of beacons: grab a crate', W / 2, H * 0.55, 26, '#ff8a7a', 'center', '700');
   if (state.banner > 0) {
     ctx.globalAlpha = Math.min(1, state.banner * 2);
-    roundRect(40, H * 0.36 - 40, W - 80, 80, 20, 'rgba(15,51,128,0.85)');
-    text(state.bannerText, W / 2, H * 0.36, 30, '#ffffff', 'center', '700');
+    roundRect(40, H * 0.4 - 40, W - 80, 80, 20, 'rgba(15,51,128,0.85)');
+    text(state.bannerText, W / 2, H * 0.4, 30, '#ffffff', 'center', '700');
     ctx.globalAlpha = 1;
-  }
-  if (state.turn > 0) {
-    const k = 1 - Math.abs(state.turn / tune.turnTime - 0.5) * 2;
-    ctx.fillStyle = `rgba(2,11,22,${Math.min(1, k * 1.4)})`; ctx.fillRect(0, 0, W, H);
-    text(`Turning for pass ${state.pass + 1}`, W / 2, H / 2, 34, '#ffffff', 'center', '700');
-    text(`${state.tasksTotal - state.tasksDone} scan${state.tasksTotal - state.tasksDone === 1 ? '' : 's'} left`, W / 2, H / 2 + 44, 22, TEAL);
   }
   if (state.grace > 0 && state.hull > 0) { ctx.fillStyle = `rgba(255,60,40,${state.grace / tune.hitGrace * 0.18})`; ctx.fillRect(0, 0, W, H); }
 }
@@ -1697,7 +2189,8 @@ const stat = {
   get beaconMax() { return tune.beaconMax + bonus('beacons'); },
   get hullMax() { return tune.hullMax + bonus('hullMax'); },
   get fireInterval() { return Math.max(0.05, tune.fireInterval + bonus('fireInterval')); },
-  get steerSpeed() { return tune.steerSpeed + bonus('steerSpeed'); },
+  get maxSpeed() { return tune.maxSpeed + bonus('maxSpeed'); },
+  get turnRate() { return tune.turnRate + bonus('turnRate'); },
   battery(D) { return D.battery + bonus('battery'); },
 };
 function upgradeValue(u, extra = 0) {
@@ -1767,29 +2260,29 @@ function drawWorkshop() {
   text('Earn coins: scan targets, stop robots, collect stars', W / 2, by + 116, 18, '#9fc3d8');
 }
 
-// The briefing before each dive: short. The goal and how a scan works every time;
-// the controls on the first dive only; only what is new about the enemies.
+// The briefing before each level: short. The goal every time; the controls on the first level
+// only; what is special about this level and which robots are new.
 function drawBriefing() {
-  const D = dive.D, n = CONFIG.dives.length, first = state.dive === 0 && state.survey === 0;
-  const prev = first ? null : CONFIG.dives[(state.dive + n - 1) % n];
-  const has = (d, k) => d[k + 's'].some(v => v > 0);
-  const FOES = { drone: 'Drill drone · shoot it', mine: 'Mine buoy · shoot it or dodge',
-    crawler: 'Crawler · drop beacons on it', sentinel: 'Sentinel · drop beacons on it' };
-  const rows = Object.keys(FOES).filter(k => has(D, k) && !(prev && has(prev, k))).map(k => [k, FOES[k]]);
+  const D = dive.D, n = CONFIG.levels.length, first = state.dive === 0 && state.survey === 0;
+  const seen = new Set();
+  if (!first) for (let k = 0; k < state.dive; k++) for (const r of Object.keys(CONFIG.levels[k].robots)) if (CONFIG.levels[k].robots[r]) seen.add(r);
+  if (state.survey) for (const L of CONFIG.levels) for (const r of Object.keys(L.robots)) if (L.robots[r]) seen.add(r);
+  const FOES = { drone: 'Drill drone · aims, then dashes: dodge, shoot', mine: 'Mine buoy · homes in: shoot it from afar',
+    crawler: 'Crawler · drills your scans away: shoot it', sentinel: 'Sentinel · walks, fires bursts: shoot it' };
+  const rows = [['map', D.intro]];
+  for (const k of Object.keys(FOES)) if (D.robots[k] && !seen.has(k)) rows.push([k, FOES[k]]);
   if (first) rows.push(['protect', 'Coral & mantas · keep beacons off them']);
-  if (D.current && !(prev && prev.current)) rows.push(['current', 'A current drifts your beacons']);
-  if (prev && D.crawlerHp > prev.crawlerHp && state.dive) rows.push(['crawler', `Crawlers now take ${D.crawlerHp} beacon hits`]);
   if (state.survey) rows.push(['threat', `Survey ${state.survey + 1}: robots faster and tougher`]);
   const B = CONFIG.bosses[D.boss];
   if (B) rows.push(['boss', `${B.name} · ${B.tip}`]);
-  const goalH = 236, ctrlH = first ? 176 : 0, foeH = rows.length ? 60 + rows.length * 46 : 0;
+  const goalH = 200, ctrlH = first ? 250 : 0, foeH = 60 + rows.length * 46;
   const chH = state.ch.length ? 60 + state.ch.length * 40 + (first ? 30 : 0) : 0;
-  const total = 130 + goalH + (ctrlH ? ctrlH + 16 : 0) + (foeH ? foeH + 16 : 0) + (chH ? chH + 16 : 0) + 80;
-  ctx.fillStyle = 'rgba(2,11,22,0.78)'; ctx.fillRect(0, 0, W, H);
-  let y = Math.max(24, (H - total) / 2);
-  text(`${state.survey ? `SURVEY ${state.survey + 1} · ` : ''}DIVE ${state.dive + 1} OF ${n}`, W / 2, y + 18, 20, TEAL, 'center', '800');
+  const total = 130 + goalH + (ctrlH ? ctrlH + 16 : 0) + foeH + 16 + (chH ? chH + 16 : 0) + 80;
+  ctx.fillStyle = 'rgba(2,11,22,0.8)'; ctx.fillRect(0, 0, W, H);
+  let y = Math.max(20, (H - total) / 2);
+  text(`${state.survey ? `SURVEY ${state.survey + 1} · ` : ''}LEVEL ${state.dive + 1} OF ${n}`, W / 2, y + 18, 20, TEAL, 'center', '800');
   text(D.name, W / 2, y + 62, 46, '#ffffff', 'center', '800');
-  text(`${D.depth} m deep`, W / 2, y + 102, 20, '#9fc3d8');
+  text(`${D.depth} m deep · it starts with the descent`, W / 2, y + 102, 20, '#9fc3d8');
   y += 130;
   // Goal + how a scan works
   roundRect(30, y, W - 60, goalH, 20, PANEL, 'rgba(255,210,58,0.6)');
@@ -1798,10 +2291,9 @@ function drawBriefing() {
   const kinds = ['vent', 'nodules', 'wreck'].map(k => [k, targets.filter(t => t.kind === k).length]).filter(r => r[1]);
   kinds.forEach(([k, c], i) => { taskIcon(k, 70 + i * 90, y + 118, '#e9f1f7'); text(`×${c}`, 88 + i * 90, y + 120, 22, '#e9f1f7', 'left', '700'); });
   if (B) { const bx = 56 + kinds.length * 90; text('then', bx, y + 120, 20, '#cfe3ef', 'left'); roundRect(bx + 46, y + 105, 64, 30, 8, '#ff4a3a'); text('BOSS', bx + 78, y + 121, 16, '#ffffff', 'center', '800'); }
-  text('Hold over a yellow ring until', 56, y + 172, 20, '#cfe3ef', 'left');
-  text('it fills up to 100% = scanned', 56, y + 200, 20, '#cfe3ef', 'left');
+  text('Radar and arrows show the way.', 56, y + 162, 19, '#cfe3ef', 'left');
   { // a ring that fills, like the one in the game
-    const cx = W - 130, cy = y + 128, p = Math.min(1, (state.t % 3.2) / 2.6);
+    const cx = W - 130, cy = y + 110, p = Math.min(1, (state.t % 3.2) / 2.6);
     ctx.lineWidth = 9; ctx.strokeStyle = 'rgba(255,210,58,0.45)';
     ctx.beginPath(); ctx.ellipse(cx, cy, 70, 44, 0, 0, Math.PI * 2); ctx.stroke();
     ctx.strokeStyle = p >= 1 ? TEAL : '#9ff7ec';
@@ -1809,28 +2301,34 @@ function drawBriefing() {
     if (p >= 1) check(cx, cy, true, false); else text(`${Math.floor(p * 100)}%`, cx, cy + 1, 26, '#ffffff', 'center', '800');
   }
   y += goalH + 16;
-  if (first) {
+  if (first) { // the controls: a stick, two buttons and the speed slider, drawn like in the game
     roundRect(30, y, W - 60, ctrlH, 20, PANEL);
     text('CONTROLS', 56, y + 32, 18, TEAL, 'left', '800');
-    fingerIcon(110, y + 96, 'drag', state.t); text('Drag', 160, y + 84, 24, '#ffffff', 'left', '800'); text('to steer', 160, y + 112, 20, '#cfe3ef', 'left');
-    fingerIcon(W / 2 + 50, y + 96, 'hold', state.t); text('Hold', W / 2 + 100, y + 84, 24, '#ffffff', 'left', '800'); text('to drop beacons', W / 2 + 100, y + 112, 20, '#cfe3ef', 'left');
-    text('Keys: ← → and Space · your gun fires by itself', W / 2, y + 158, 17, '#9fc3d8');
+    const row = (cx, label, sub) => { text(label, cx, y + 160, 21, '#ffffff', 'center', '800'); text(sub, cx, y + 186, 16, '#cfe3ef'); };
+    ctx.beginPath(); ctx.arc(120, y + 100, 38, 0, Math.PI * 2); ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(255,255,255,0.6)'; ctx.stroke();
+    ctx.beginPath(); ctx.arc(120 + Math.sin(state.t * 2) * 18, y + 100 - Math.cos(state.t * 1.3) * 14, 16, 0, Math.PI * 2); ctx.fillStyle = '#e9f1f7'; ctx.fill();
+    row(120, 'Steer', 'turn · climb · dive');
+    ctx.beginPath(); ctx.arc(280, y + 100, 38, 0, Math.PI * 2); ctx.fillStyle = 'rgba(255,90,74,0.45)'; ctx.fill(); ctx.strokeStyle = '#ff6a5a'; ctx.stroke();
+    text('FIRE', 280, y + 101, 17, '#ffffff', 'center', '800'); row(280, 'Fire', 'hold to shoot');
+    ctx.beginPath(); ctx.arc(440, y + 100, 38, 0, Math.PI * 2); ctx.fillStyle = 'rgba(95,245,224,0.25)'; ctx.fill(); ctx.strokeStyle = TEAL; ctx.stroke();
+    beaconIcon(440, y + 100); row(440, 'Beacon', 'hold to scan');
+    roundRect(588, y + 64, 26, 72, 13, 'rgba(4,18,42,0.6)', 'rgba(255,255,255,0.5)'); roundRect(582, y + 88 + Math.sin(state.t * 1.5) * 18, 38, 12, 6, '#e9f1f7');
+    row(601, 'Speed', 'slider');
+    text('Keys: WASD/arrows · Space fire · F beacon · Q/E speed', W / 2, y + 226, 17, '#9fc3d8');
     y += ctrlH + 16;
   }
-  if (rows.length) {
-    roundRect(30, y, W - 60, foeH, 20, PANEL, 'rgba(255,90,74,0.5)');
-    text(first ? 'WATCH OUT' : 'NEW IN THIS DIVE', 56, y + 32, 18, '#ff8a7a', 'left', '800');
-    rows.forEach(([k, line], i) => {
-      const ry = y + 76 + i * 46;
-      if (k === 'protect') { robotIcon('coral', 68, ry); robotIcon('manta', 100, ry); }
-      else if (k === 'current') { ctx.strokeStyle = '#9fc3d8'; ctx.lineWidth = 3; for (const o of [-8, 4]) { ctx.beginPath(); ctx.moveTo(60, ry + o); ctx.bezierCurveTo(74, ry + o - 8, 86, ry + o + 8, 104, ry + o); ctx.stroke(); } }
-      else if (k === 'boss') { roundRect(56, ry - 14, 58, 28, 8, '#ff4a3a'); text('BOSS', 85, ry + 1, 15, '#ffffff', 'center', '800'); }
-      else if (k === 'threat') { ctx.fillStyle = '#ff6a5a'; for (const o of [0, 14]) { ctx.beginPath(); ctx.moveTo(70 + o, ry + 8); ctx.lineTo(80 + o, ry - 8); ctx.lineTo(90 + o, ry + 8); ctx.lineTo(84 + o, ry + 8); ctx.lineTo(80 + o, ry + 1); ctx.lineTo(76 + o, ry + 8); ctx.fill(); } }
-      else robotIcon(k, 84, ry);
-      text(line, 134, ry, 21, '#e9f1f7', 'left');
-    });
-    y += foeH + 16;
-  }
+  roundRect(30, y, W - 60, foeH, 20, PANEL, 'rgba(255,90,74,0.5)');
+  text('IN THIS LEVEL', 56, y + 32, 18, '#ff8a7a', 'left', '800');
+  rows.forEach(([k, line], i) => {
+    const ry = y + 76 + i * 46;
+    if (k === 'protect') { robotIcon('coral', 68, ry); robotIcon('manta', 100, ry); }
+    else if (k === 'map') { ctx.strokeStyle = '#ffb347'; ctx.lineWidth = 3; ctx.setLineDash([6, 4]); ctx.strokeRect(64, ry - 16, 40, 32); ctx.setLineDash([]); ctx.beginPath(); ctx.arc(84, ry, 5, 0, Math.PI * 2); ctx.fillStyle = '#ffffff'; ctx.fill(); }
+    else if (k === 'boss') { roundRect(56, ry - 14, 58, 28, 8, '#ff4a3a'); text('BOSS', 85, ry + 1, 15, '#ffffff', 'center', '800'); }
+    else if (k === 'threat') { ctx.fillStyle = '#ff6a5a'; for (const o of [0, 14]) { ctx.beginPath(); ctx.moveTo(70 + o, ry + 8); ctx.lineTo(80 + o, ry - 8); ctx.lineTo(90 + o, ry + 8); ctx.lineTo(84 + o, ry + 8); ctx.lineTo(80 + o, ry + 1); ctx.lineTo(76 + o, ry + 8); ctx.fill(); } }
+    else robotIcon(k, 84, ry);
+    text(line, 134, ry, 20, '#e9f1f7', 'left');
+  });
+  y += foeH + 16;
   if (chH) {
     roundRect(30, y, W - 60, chH, 20, PANEL, 'rgba(95,245,224,0.4)');
     text('CHALLENGES', 56, y + 32, 18, TEAL, 'left', '800'); text('optional · bonus coins', W - 56, y + 32, 16, '#9fc3d8', 'right');
@@ -1854,7 +2352,7 @@ function panel(title, lines, foot) {
 
 // ---- Scenes --------------------------------------------------------------------------------
 const FIG = [['triton', 'Triton (you)', 0.95], ['drilldrone', 'Drill drone', 1.3], ['minebuoy', 'Mine buoy', 1.3],
-  ['crawler', 'Mining crawler', 0.9], ['sentinel', 'Sentinel turret', 1.2], ['manta', 'Manta (protect)', 0.85],
+  ['crawler', 'Mining crawler', 0.9], ['sentinel', 'Sentinel walker', 1.2], ['manta', 'Manta (protect)', 0.85],
   ['coral', 'Coral (protect)', 1.7], ['vent', 'Vent (scan)', 0.9], ['nodule', 'Nodules (scan)', 3],
   ['wreck', 'Wreck (scan)', 0.3], ['beacon', 'Beacon', 2.6], ['crate', 'Beacon crate', 1.6],
   ['battery', 'Battery cell', 1.6], ['hullpatch', 'Hull patch', 1.5]];
@@ -1885,11 +2383,14 @@ const scenes = {
   },
   title: {
     update(dt) {
-      state.t += dt; state.z -= 6 * dt; if (state.z < -dive.LEN + 40) state.z = 0;
-      state.x = Math.sin(state.t * 0.4) * 4; state.bank = Math.cos(state.t * 0.4) * 0.12;
-      for (const m of mantas) { m.ph += dt * 2.4; m.x += m.dir * tune.mantaSpeed * dt; if (Math.abs(m.x) > dive.HALF + 5) m.dir = -Math.sign(m.x);
-        m.obj.position.set(m.x, tune.mantaHeight, m.z); m.obj.rotation.set(0, Math.atan2(m.dir, 0), Math.sin(m.ph) * 0.25); }
-      updateFx(dt);
+      state.t += dt;
+      if (state.descent > 0) { state.descent = 0; setWater(dive.D, 1); state.cam = null; }
+      // Triton circles slowly over the first level, gliding up and down
+      const a = state.t * 0.12, R = 24;
+      state.x = Math.cos(a) * R; state.z = Math.sin(a) * R; state.yaw = Math.PI - a;
+      state.climbIn = Math.sin(state.t * 0.6) * 0.6; state.pitch = state.climbIn * 0.25; state.turnIn = -0.25;
+      state.y = 10 + Math.sin(state.t * 0.6 - 1.2) * 2.5; state.bank = -0.2;
+      updateMantas(dt); updateFx(dt); followCam(dt);
       const go = () => { newRun(); playStory(state.survey ? 'survey' : 'intro', () => { scene = 'briefing'; }); };
       if (pressed('Enter') || pressed('Space') || uiHit === 'dive') go();
       else if (pressed('KeyW') || uiHit === 'shop') openShop(go);
@@ -1913,15 +2414,15 @@ const scenes = {
   },
   play: {
     update(dt) {
-      if (pressed('KeyP') || pressed('Escape')) { scene = 'pause'; pointer.down = false; return; }
+      if (pressed('KeyP') || pressed('Escape')) { scene = 'pause'; touch.stick = null; touch.fire = touch.beacon = touch.thr = null; return; }
       updatePlay(dt);
     },
     draw() { drawWorld(); ctx.clearRect(0, 0, W, H); drawHud(); },
   },
   briefing: {
     update(dt) {
-      state.t += dt; updateFx(dt);
-      if (pressed('Enter') || pressed('Space')) { scene = 'play'; state.banner = 2.5; }
+      state.t += dt; updateFx(dt); followCam(dt);
+      if (pressed('Enter') || pressed('Space')) scene = 'play';
     },
     draw() { drawWorld(); ctx.clearRect(0, 0, W, H); drawBriefing(); },
   },
@@ -1969,8 +2470,8 @@ const scenes = {
       scenes.play.draw();
       ctx.fillStyle = 'rgba(2,11,22,0.55)'; ctx.fillRect(0, 0, W, H);
       panel('Paused', [[`Goal: scan all ${state.tasksTotal} targets (${state.tasksDone} done)`, GOLD],
-        ['Steer the white circle onto a ring'], ['Hold until the ring is full = scanned'],
-        ['Drag or ← → steer · hold or Space drop'], ['Gun fires by itself · M: sound'],
+        ['Fly over a yellow ring, hold BEACON until full'], ['Stick or WASD: turn, climb, dive'],
+        ['FIRE or Space: shoot · BEACON or F: scan'], ['SPEED slider or Q/E · M: sound'],
         ...state.ch.map(c => [`${c.done ? '✓' : chState(c).lost ? '✗' : '○'} ${c.text}`, c.done ? TEAL : '#cfe3ef', 21]),
         ['Tap, P or Enter to continue', '#ffffff']]);
     },
@@ -1985,10 +2486,10 @@ const scenes = {
     draw() {
       drawWorld(); ctx.clearRect(0, 0, W, H);
       ctx.fillStyle = 'rgba(40,6,6,0.45)'; ctx.fillRect(0, 0, W, H);
-      const y = panel('Dive failed', [[state.reason, '#ff8a7a', 30], [state.gained], state.diveCoins ? [`Coins kept +${state.diveCoins}`, GOLD] : [`Score ${state.score}`, '#cfe3ef'],
+      const y = panel('Level failed', [[state.reason, '#ff8a7a', 30], [state.gained], state.diveCoins ? [`Coins kept +${state.diveCoins}`, GOLD] : [`Score ${state.score}`, '#cfe3ef'],
         [affordable() ? 'Upgrades in the workshop make it easier' : `Score ${state.score}`, '#ffffff']]);
       const h = 150 + 4 * 44;
-      button('retry', 'RETRY DIVE', 110, y + h + 24, W - 220, 84);
+      button('retry', 'RETRY LEVEL', 110, y + h + 24, W - 220, 84);
       shopButton(110, y + h + 124, W - 220, 72);
     },
   },
@@ -1998,7 +2499,7 @@ const scenes = {
       const next = () => {
         if (state.final) state.survey++;
         startDive(state.final ? 0 : state.dive + 1);
-        playStory(state.dive === 0 ? 'survey' : 'dive' + state.dive, () => { scene = 'briefing'; });
+        playStory(state.dive === 0 ? 'survey' : 'level' + state.dive, () => { scene = 'briefing'; });
       };
       if (pressed('Enter') || pressed('Space') || uiHit === 'next') next();
       else if (pressed('KeyW') || uiHit === 'shop') openShop(next);
@@ -2009,7 +2510,7 @@ const scenes = {
       drawWorld(); ctx.clearRect(0, 0, W, H);
       ctx.fillStyle = 'rgba(2,11,22,0.5)'; ctx.fillRect(0, 0, W, H);
       const D = dive.D;
-      const y = panel(state.final ? 'Survey complete!' : 'Dive complete', [
+      const y = panel(state.final ? 'Survey complete!' : 'Level complete', [
         [`${D.name} · ${D.depth} m`, TEAL, 26], [''],
         [`Scans ${state.tasksDone}/${state.tasksTotal} · robots stopped ${state.kills}`],
         [`Habitat hits ${state.habitatHits} · hull lost ${state.hullLost}`],
@@ -2021,12 +2522,12 @@ const scenes = {
       ]);
       state.ch.forEach((c, i) => challengeRow(c, 90, y + 112 + (7 + i) * 44, W - 180, 20));
       const h = 150 + (7 + state.ch.length + (state.newSpecies.length ? 1 : 0)) * 44;
-      button('next', state.final ? `SURVEY ${state.survey + 2} · HARDER` : `DIVE ${state.dive + 2}`, 110, y + h + 24, W - 220, 84);
+      button('next', state.final ? `SURVEY ${state.survey + 2} · HARDER` : `LEVEL ${state.dive + 2}`, 110, y + h + 24, W - 220, 84);
       shopButton(110, y + h + 124, W - 220, 72);
       button('guide', 'FIELD GUIDE', state.final ? W / 2 + 10 : W / 2 - 110, y + h + 214, state.final ? 210 : 220, 56, 'ghost');
       if (state.final) button('title', 'TITLE', W / 2 - 200, y + h + 214, 180, 56, 'ghost');
       for (let k = 0; k < 3; k++) star(W / 2 - 70 + k * 70, y + 150, 26, k < state.stars);
-      if (state.final) text('All three dives surveyed. The deep sea thanks you.', W / 2, y - 40, 22, GOLD, 'center', '700');
+      if (state.final) text(`All ${CONFIG.levels.length} levels surveyed. The deep sea thanks you.`, W / 2, y - 40, 22, GOLD, 'center', '700');
     },
   },
 };
@@ -2059,15 +2560,18 @@ window.game = {
   get events() { return events; },
   // read-only views for checks: where the scan targets and robots are
   get targets() { return targets.map(t => ({ kind: t.kind, x: t.x, z: t.z, r: t.r, scanned: t.scanned, jammed: t.jammed, frac: t.frac, prog: t.prog })); },
-  get boss() { const b = state.boss; return b && { kind: b.kind, hp: b.hp, hpMax: b.hpMax, phase: b.phase, x: b.x, z: b.z, d: b.d, pods: b.pods.map(p => p.dead ? 0 : p.hp), charge: b.charge && b.charge.phase, weak: bossWeakSpot(b) }; },
+  get boss() { const b = state.boss; return b && { kind: b.kind, hp: b.hp, hpMax: b.hpMax, phase: b.phase, x: b.x, y: b.y, z: b.z, open: b.open, pods: b.pods.map(p => p.dead ? 0 : p.hp), charge: b.charge && b.charge.phase }; },
   get threat() { return threat(); },
-  get critters() { return critters.map(c => ({ id: c.sp.id, x: c.x, z: c.z, prog: c.prog, done: c.done })); },
+  get critters() { return critters.map(c => ({ id: c.sp.id, x: c.x, y: c.y, z: c.z, prog: c.prog, done: c.done })); },
   get story() { return story && { title: story.title, k: story.k, n: story.lines.length }; },
   get radio() { return state.radio; },
   get powers() { return { active: { ...state.pw }, ahead: powers.map(p => ({ kind: p.kind, x: p.x, z: p.z })) }; },
   get challenges() { return state.ch.map(c => ({ id: c.id, text: c.text, done: c.done, ...chState(c) })); },
-  dropPower(kind, ahead = 30) { dropPower(state.x, state.z - ahead, kind); }, // for checks
-  get robots() { return enemies.map(e => ({ kind: e.kind, x: e.x, z: e.z, hp: e.hp })); },
+  dropPower(kind, ahead = 30) { const f = fwd(); dropPower(state.x + f.x * ahead, state.y, state.z + f.z * ahead, kind); }, // for checks
+  get robots() { return enemies.map(e => ({ kind: e.kind, x: e.x, y: e.y, z: e.z, hp: e.hp, mode: e.mode })); },
+  get triton() { return { x: state.x, y: state.y, z: state.z, yaw: state.yaw, pitch: state.pitch, spd: state.spd, inside: state.outT === 0, descent: state.descent }; },
+  get touch() { return touch; },
+  scanAll() { for (const t of targets) { paint(t.x, t.z, t.r + 1); t.dirty = true; if (t.crawler) killRobotQuiet(t.crawler); } }, // for checks: reach the boss
   step(n = 1, draw = true, alpha = 1) {
     for (let i = 0; i < n; i++) step();
     if (draw) { ALPHA = alpha; drawFrame(); }
