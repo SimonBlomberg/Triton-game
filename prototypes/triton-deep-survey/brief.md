@@ -17,11 +17,13 @@ After play: Mir gefällt das spiel schon gut aber es muss auf jeden fall nochmal
 
 After play: Das Spiel sollte auf dem Laptop so laufen, dass man auf dem ganzen screen etwas sieht. Und es sollte torpedos geben die man locken kann und dann schießt sonst ist es zu schwierig die Queen zu töten. Zudem sollte die Queen auch statt diesen mini queen torpedos normale schießen aber dafür halt aus der Queen raus. denen man dann ausweichen muss - mach da gerne eine gute animation draus (sodass sich beim schießen der Torpedos bei der Queen zum Beispiel eine klappe öffnet). Ansonsten kannst du gerne noch mehr Struktur einbauen sodass es sich lebendiger anfühlt. Zum Beispiel dann auch ein weiteres Level im Korallenriff.
 
+After play: Wichtig, das logo ist noch falsch. check zudem bitte nochmal die Umgebung, das sieht zwar besser aus aber es sollte natürlicher design sein - nimm dir da zeit damit das sauber aussieht. bitte belege zudem die keys so das S= schießen; W= torpedo und A= Sonar der Rest kann gleich bleiben
+
 **Pitch:** Dive down with nautum's underwater glider Triton and fly it freely over an open low-poly deep-sea map: carpet the task targets with sensor beacons, shoot down the illegal mining robots that roam the map, and finish the level when every scan is done and the boss is down.
 
 **Genre:** arcade score attack, free-flight 3D drop-and-shoot game *(inferred (strong))*
 
-**Controls:** phone: a stick bottom left steers (left/right turns, up/down climbs and dives), FIRE button (hold) shoots, TORPEDO button (hold on a target until LOCKED, release to fire), BEACON button (hold) drops beacons, a speed slider on the right. Desktop: WASD/arrows steer and climb, Space fires, R (or T) held locks a torpedo and releasing fires it, F drops beacons, Q/E slower/faster. Enter / tap starts and continues; a tap skips the descent. P pauses.
+**Controls:** phone: a stick bottom left steers (left/right turns, up/down climbs and dives), FIRE button (hold) shoots, TORPEDO button (hold on a target until LOCKED, release to fire), BEACON button (hold) drops beacons, a speed slider on the right. Desktop: arrow keys steer and climb, S fires, W held locks a torpedo and releasing fires it, A drops (sonar) beacons, Q/E slower/faster (Space, R and F still work too). Enter / tap starts and continues; a tap skips the descent. P pauses.
 
 **Question:** is flying Triton freely over an open seafloor map (scan the targets, shoot the roaming robots, spare the coral) a fun level of a few minutes?
 
@@ -30,7 +32,7 @@ After play: Das Spiel sollte auf dem Laptop so laufen, dass man auf dem ganzen s
 **Intent:**
 
 ## Look and references
-- Look: calm, clean low-poly deep sea. Flat-shaded models, no textures; vertical blue gradient background darkening with depth plus exponential fog. Triton is the brightest object (light grey hull, cyan nav lights). Targets glow warm (vent with orange-teal glow, dark nodules that get a yellow survey marker once mapped, a wreck built from boxy hull pieces). Coral pink-red and mantas dark navy, both clearly "don't hit". Mapped area = translucent teal disc on the floor. Shadows cooler/bluer, light from above. Every figure drawn: no emoji, no plain circles. *(guessed, from your look words)*
+- Look: calm, clean low-poly deep sea that reads as natural: rolling sand with ripple fields, faceted rocks with sediment on top, reefs grown over with life. Flat-shaded models, no textures; vertical blue gradient background darkening with depth plus exponential fog. Triton is the brightest object (light grey hull, cyan nav lights). Targets glow warm (vent with orange-teal glow, dark nodules that get a yellow survey marker once mapped, a wreck built from boxy hull pieces). Coral pink-red and mantas dark navy, both clearly "don't hit". Mapped area = translucent teal disc on the floor. Shadows cooler/bluer, light from above. Every figure drawn: no emoji, no plain circles. *(guessed, from your look words)*
 - Signature: every beacon lands with an expanding sonar ring and leaves the floor painted teal, so the dive leaves a visible map behind it. *(guessed)*
 - References: the phone drop game named in "In your words" (only its simple look and one-finger drop feel). `references/glider-top.webp`, `references/glider-side.webp` (Triton's shape and colours, already modelled in `assets/models/triton.glb`). `references/nautum-logo.png` (manta outline → silhouette of the protected manta; its blue → HUD primary colour).
 - View: 3D · Camera: chase camera behind and above Triton, following its heading; fills any window: wide on a laptop (menus in a centre column), portrait on a phone.
@@ -89,6 +91,9 @@ Six levels, each starting with a descent: Shelf Edge (200 m, open, drones and mi
 - [x] Lock-on torpedoes: hold R/TORPEDO with a target in the cone until LOCKED, release to fire a homing torpedo (big damage plus splash); 4 to start, +1 per crate, refilled when a boss arrives
 - [x] Drill Queen fires torpedoes out of its own nose: a hatch with lamps opens, doors swing out, a volley of three homing torpedoes follows (red rings, "TORPEDOES INCOMING!"), then it closes; dodge them or shoot them down. Replaces its drone summons
 - [x] More life and structure: fish schools that scatter, pulsing jellyfish, rock arches with a gold ring (arch runs), Hollowmark drill towers (send reinforcements; torpedo them until they fall), coral mounds
+- [x] nautum logo drawn exactly as the real one (blue manta outline on a white badge) on the title, loading screen and radio
+- [x] Natural seafloor: noise hills and sand-wave fields, faceted rocks with sediment on top and patches of encrusting life, natural stone arches, reef mounds grown over with coral and sponges, sea life scattered in clusters per level (sponges, anemones, sea fans, brain coral, sea stars, brittle stars, urchins, sea pens, sea lilies, sea cucumbers, tube worms at the deep vents), soft shade at rock feet, faint moving light on shallow levels, burrows and trails deep down; scenery only (config.js: relief, rock, crust, scatter, rockLife, reefLife)
+- [x] Keys: S fire, W torpedo, A beacons, arrow keys steer
 - [x] 6th level Lophelia Reef (320 m), a bright coral reef between Shelf Edge and Coral Garden; new challenges: fly through arches, bring down drill towers
 
 ## Keep

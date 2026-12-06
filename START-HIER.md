@@ -23,12 +23,12 @@ dann auf dem Handy `http://<IP-deines-Macs>:8000` öffnen (IP: Systemeinstellung
 
 | | Handy | Tastatur |
 |---|---|---|
-| Lenken, steigen, sinken | Stick unten links | WASD oder Pfeiltasten (W/↑ = steigen) |
-| Schießen | FIRE-Knopf halten | Leertaste halten |
-| Bojen abwerfen | BEACON-Knopf halten | F halten |
+| Lenken, steigen, sinken | Stick unten links | Pfeiltasten (↑ = steigen) |
+| Schießen | FIRE-Knopf halten | S halten (oder Leertaste) |
+| Sonar-Bojen abwerfen | BEACON-Knopf halten | A halten (oder F) |
 | Tempo | Schieberegler rechts | E schneller, Q langsamer |
 | Abtauchen überspringen | antippen | Enter |
-| Torpedo (halten bis LOCKED, loslassen = Schuss) | Knopf TORPEDO | R oder T |
+| Torpedo (halten bis LOCKED, loslassen = Schuss) | Knopf TORPEDO | W (oder R) |
 | Pause | Knopf oben rechts | P |
 | Ton an/aus | – | M |
 
@@ -42,7 +42,8 @@ dann auf dem Handy `http://<IP-deines-Macs>:8000` öffnen (IP: Systemeinstellung
   5. **Wreck Canyon** (1.800 m): zwei Felswände, durch die Schlucht oder darüber; Wachläufer
   6. **Hadal Vents** (3.000 m): dunkel, voller Schlote, Boss Deep Rig
 - **Ganzer Bildschirm:** Auf dem Laptop füllt die 3D-Ansicht das ganze Fenster (Menüs in einer Mittelspalte), auf dem Handy bleibt es hochkant.
-- **Torpedos:** TORPEDO-Knopf bzw. R halten, während ein Ziel vorne im Kegel ist; nach 0,8 s „LOCKED“, loslassen → ein Lenk-Torpedo trifft hart (auch Roboter daneben). 4 zum Start, +1 pro Kiste, beim Boss wird voll aufgefüllt. Ziele: Roboter, Bohrtürme, Boss-Teile.
+- **Torpedos:** TORPEDO-Knopf bzw. W halten, während ein Ziel vorne im Kegel ist; nach 0,8 s „LOCKED“, loslassen → ein Lenk-Torpedo trifft hart (auch Roboter daneben). 4 zum Start, +1 pro Kiste, beim Boss wird voll aufgefüllt. Ziele: Roboter, Bohrtürme, Boss-Teile.
+- **Natürlicher Meeresboden:** Hügel und Sandwellen, kantige Felsen mit Sediment und Bewuchs, Steinbögen, bewachsene Riffhügel und je nach Tiefe andere Tiere und Pflanzen (Schwämme, Anemonen, Seefächer, Seesterne, Seeigel, Seefedern, Seelilien, Seegurken, Röhrenwürmer an den Schloten). Alles Kulisse; Werte pro Level in `config.js` (`relief`, `rock`, `scatter`, `rockLife`, `reefLife`).
 - **Lebendiger Meeresboden:** Fischschwärme weichen aus, Quallen pulsieren (nur Kulisse, nie Gegner). Durch Felsbögen mit goldenem Ring fliegen gibt „Arch run!“. Hollowmark-Bohrtürme schicken Verstärkung; mit Torpedos oder Schüssen umlegen.
 - **Offene Karte:** Jedes Level ist ein quadratisches Missionsgebiet, Pfosten markieren den Rand. Wer hinausfliegt, sieht „OUTSIDE THE MISSION AREA“, Lea funkt, und Triton dreht von selbst um.
 - **Freies Fliegen:** lenken, steigen und sinken, Tempo regeln. Die Tragflächen und Leitwerke bewegen sich mit dem Stick.
