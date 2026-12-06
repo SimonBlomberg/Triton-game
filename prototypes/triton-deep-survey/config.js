@@ -60,6 +60,24 @@ window.CONFIG = {
   shotRadius: { value: 0.7, min: 0.2, max: 3, step: 0.1 },     // hit distance to a robot, m
   aimAssist: { value: 9, min: 0, max: 30, step: 0.5 },         // shots lock onto a robot this close to the aim, degrees
 
+  // ---- Torpedoes: hold R (or TORPEDO) on a target until LOCKED, release to fire; it homes in ----
+  torpedoes: { value: 4, min: 0, max: 12, step: 1 },           // torpedoes at the start of a level (and after a boss arrives)
+  torpLock: { value: 0.8, min: 0.1, max: 3, step: 0.05 },      // seconds a target must stay in the cone to lock
+  torpCone: { value: 16, min: 3, max: 45, step: 1 },           // lock cone half-angle, degrees
+  torpRange: { value: 85, min: 20, max: 200, step: 5 },        // lock range, m
+  torpSpeed: { value: 30, min: 8, max: 80, step: 1 },          // top speed, m/s
+  torpTurn: { value: 3.5, min: 0.5, max: 10, step: 0.1 },      // how hard it steers to its target, 1/s
+  torpDamage: { value: 6, min: 1, max: 30, step: 1 },          // damage to a robot, a boss or a tower (a shot does 1)
+  torpSplash: { value: 4, min: 0, max: 12, step: 0.5 },        // robots this close to the blast take 2, m
+  torpReload: { value: 1, min: 0.1, max: 5, step: 0.1 },       // seconds between torpedoes
+  crateTorps: { value: 1, min: 0, max: 5, step: 1 },           // torpedoes in a crate
+
+  // ---- Structure: arches to fly through, Hollowmark drill towers (reinforcements come from them) ----
+  scoreArch: { value: 150, min: 0, max: 1000, step: 10 },      // flying through a rock arch
+  towerHp: { value: 12, min: 1, max: 60, step: 1 },            // shots (torpedoes do torpDamage) to bring a drill tower down
+  scoreTower: { value: 400, min: 0, max: 3000, step: 10 },
+  fishFlee: { value: 13, min: 2, max: 40, step: 1 },           // fish schools scatter when Triton comes this close, m
+
   // ---- Robots: they roam the map; only shots hurt them -----------------------------------
   aggroRange: { value: 32, min: 5, max: 80, step: 1 },         // a patrolling drone spots Triton this close, m
   dronePatrol: { value: 3.5, min: 0.5, max: 15, step: 0.5 },   // drone patrol speed, m/s
@@ -96,8 +114,11 @@ window.CONFIG = {
   bossCoins: { value: 30, min: 0, max: 300, step: 5 },        // × the level number
   // Not sliders. hp is scaled by threat. Every timer is in seconds and ÷ threat; speeds × threat.
   bosses: {
-    queen: { name: 'Drill Queen', tip: 'shoot it, dodge its charge', hp: 30, score: 800, scale: 1.1,
-      dist: 24, orbit: 0.35, speed: 8, summonEvery: 6, chargeEvery: 6, aimTime: 1.4, dashSpeed: 30, dashTime: 1.5 },
+    // queen: every torpEvery its nose hatch opens (hatchTime), fires torpCount torpedoes (torpSpeed, homing
+    // for homeTime), closes again; between volleys it charges along a red line.
+    queen: { name: 'Drill Queen', tip: 'lock torpedoes on it, dodge its torpedoes and charge', hp: 30, score: 800, scale: 1.1,
+      dist: 24, orbit: 0.35, speed: 8, chargeEvery: 9, aimTime: 1.4, dashSpeed: 30, dashTime: 1.5,
+      torpEvery: 5.5, torpCount: 3, torpSpeed: 17, torpGap: 0.35, hatchTime: 1.0, homeTime: 0.9, homeTurn: 2.2 },
     harvester: { name: 'The Harvester', tip: 'shoot into its hatch when it opens', hp: 24, score: 1000, scale: 0.9,
       speed: 2.2, volleyEvery: 3, mineEvery: 6, hatchEvery: 7, hatchOpen: 3.5, hatchR: 1.6 },
     rig: { name: 'Deep Rig', tip: 'shoot both pods, then the core', hp: 26, podHp: 10, score: 1400, scale: 1.0,
@@ -166,19 +187,19 @@ window.CONFIG = {
   speciesHeight: { value: 3.6, min: 1, max: 12, step: 0.1 },   // swimmers at least this high above the floor, m
   speciesSpeed: { value: 1.6, min: 0, max: 6, step: 0.1 },     // swimmers' speed, m/s
 
-  // Real deep-sea animals (not sliders). level: index in levels; swim: false = lives on the floor.
+  // Real deep-sea animals (not sliders). level: index in levels (or a list of them); swim: false = lives on the floor.
   species: [
-    { id: 'nautilus', name: 'Chambered nautilus', latin: 'Nautilus pompilius', level: 1, depth: '100–700 m', model: 'spnautilus', s: 1.6, swim: true,
+    { id: 'nautilus', name: 'Chambered nautilus', latin: 'Nautilus pompilius', level: [1, 2], depth: '100–700 m', model: 'spnautilus', s: 1.6, swim: true,
       fact: ['Pumps gas and water in its shell', 'to rise and sink, like a submarine.'] },
     { id: 'isopod', name: 'Giant isopod', latin: 'Bathynomus giganteus', level: 0, depth: '170–2,100 m', model: 'spisopod', s: 1.6, swim: false,
       fact: ['A woodlouse relative the size of a shoe.', 'It can go months without a meal.'] },
-    { id: 'angler', name: 'Deep-sea anglerfish', latin: 'Melanocetus johnsonii', level: 3, depth: '200–2,000 m', model: 'spangler', s: 1.6, swim: true,
+    { id: 'angler', name: 'Deep-sea anglerfish', latin: 'Melanocetus johnsonii', level: 4, depth: '200–2,000 m', model: 'spangler', s: 1.6, swim: true,
       fact: ['Females fish with a glowing lure', 'lit by bacteria living inside it.'] },
-    { id: 'vampire', name: 'Vampire squid', latin: 'Vampyroteuthis infernalis', level: 2, depth: '600–1,200 m', model: 'spvampire', s: 1.7, swim: true,
+    { id: 'vampire', name: 'Vampire squid', latin: 'Vampyroteuthis infernalis', level: 3, depth: '600–1,200 m', model: 'spvampire', s: 1.7, swim: true,
       fact: ['Neither squid nor octopus. In danger', 'it turns its webbed cape inside out.'] },
-    { id: 'dumbo', name: 'Dumbo octopus', latin: 'Grimpoteuthis', level: 4, depth: '1,000–7,000 m', model: 'spdumbo', s: 1.6, swim: true,
+    { id: 'dumbo', name: 'Dumbo octopus', latin: 'Grimpoteuthis', level: 5, depth: '1,000–7,000 m', model: 'spdumbo', s: 1.6, swim: true,
       fact: ['The deepest-living octopus known.', 'It swims by flapping its ear fins.'] },
-    { id: 'yeti', name: 'Yeti crab', latin: 'Kiwa puravida', level: 4, depth: 'vents, ~1,000 m', model: 'spyeti', s: 1.6, swim: false,
+    { id: 'yeti', name: 'Yeti crab', latin: 'Kiwa puravida', level: 5, depth: 'vents, ~1,000 m', model: 'spyeti', s: 1.6, swim: false,
       fact: ['Farms bacteria on its hairy arms', 'and waves them to feed its crop.'] },
   ],
 
@@ -188,27 +209,34 @@ window.CONFIG = {
   story: {
     intro: { title: 'PROLOGUE', lines: [
       ['lea', 'Triton, this is Lea on the support ship. All systems green. Welcome to the deep.'],
-      ['lea', 'In five days the council votes on protecting this seabed. Nobody has ever mapped it.'],
+      ['lea', 'In six days the council votes on protecting this seabed. Nobody has ever mapped it.'],
       ['hm', 'Hollowmark Mining to all units: strip the field before the vote. No map, no protection.'],
       ['lea', "That's why their robots are already down there. Scan every site, photograph what lives there. Your data is our evidence."],
       ['lea', 'Stay inside the mission area, stop their machines if you must, and spare the coral and the mantas. Good luck, Triton.'],
     ] },
-    level1: { title: 'DAY 2 · CORAL GARDEN', lines: [
-      ['lea', 'Shelf Edge mapped and {species} of {total} species in the Field Guide. The council is reading it right now.'],
+    level1: { title: 'DAY 2 · LOPHELIA REEF', lines: [
+      ['lea', 'Shelf Edge mapped and {species} of {total} species in the Field Guide. Next: a cold-water coral reef, 320 metres down.'],
+      ['lea', 'It is full of life: fish schools, mounds of living coral, rock arches. Fly between them, keep your beacons off the reef.'],
+      ['hm', 'A reef in our claim? Drill towers are already up. Drones, sweep it clean.'],
+      ['lea', 'Those towers send in more robots. Torpedo them down: hold R on a tower until it locks, then let go.'],
+    ] },
+    level2: { title: 'DAY 3 · CORAL GARDEN', lines: [
+      ['lea', 'The reef is on the map. {species} of {total} species in the Field Guide. The council is reading it right now.'],
       ['hm', 'Someone is mapping our claim. Drill Queen, clear the coral garden.'],
       ['lea', 'Cold-water corals take centuries to grow. Keep your beacons off them.'],
+      ['lea', 'The Queen fires torpedoes from a hatch in its nose. When it opens, get out of the way, or shoot them down.'],
     ] },
-    level2: { title: 'DAY 3 · NODULE PLAIN', lines: [
+    level3: { title: 'DAY 4 · NODULE PLAIN', lines: [
       ['lea', 'The Queen is scrap metal. Next: the Nodule Plain, 1,000 metres down, with a strong current.'],
       ['hm', 'Crawlers, drill their scans to dust. Harvester, crush that drone.'],
       ['lea', 'Aim your beacons a little upstream, and shoot the crawlers before they eat your scans.'],
     ] },
-    level3: { title: 'DAY 4 · WRECK CANYON', lines: [
+    level4: { title: 'DAY 5 · WRECK CANYON', lines: [
       ['lea', 'An old research ship lies in the canyon. Its logbooks prove this field was studied decades ago.'],
       ['hm', 'Sentinels, guard the canyon. Nothing gets near that wreck.'],
       ['lea', 'Fly low between the walls or high over them. Your call, Triton.'],
     ] },
-    level4: { title: 'DAY 5 · HADAL VENTS', lines: [
+    level5: { title: 'DAY 6 · HADAL VENTS', lines: [
       ['lea', 'One level left: the Hadal Vents, 3,000 metres down. Pitch black, and full of chimneys.'],
       ['lea', 'Vent animals live nowhere else on Earth. If we can show they are here, the area must be protected.'],
       ['hm', 'Then nobody will miss them. Deploy the Deep Rig.'],
@@ -233,42 +261,58 @@ window.CONFIG = {
     newSpecies: ['lea', '{name}! That goes straight into the report.'],
     outside: ['lea', 'Triton, you are leaving the mission area. Turn back!'],
     reinforce: ['hm', 'More units to the field. Now!'],
+    tower: ['lea', 'Drill tower down! Fewer robots from that side.'],
+    torpedoes: ['lea', 'Incoming torpedoes! Break left or right, or shoot them.'],
   },
 
   // ---- Challenges: three optional goals per level (not sliders). n[i] is the number for level i,
   // + grow per finished survey; coins grow by half per survey. Each is paid once per survey and level.
   challenges: {
-    kills: { text: 'Stop {n} robots', n: [6, 10, 12, 14, 18], grow: 4, coins: 40 },
+    kills: { text: 'Stop {n} robots', n: [6, 8, 10, 12, 14, 18], grow: 4, coins: 40 },
     chain: { text: 'Reach a ×4 chain', coins: 40 },
-    power: { text: 'Grab {n} power-ups', n: [1, 2, 2, 3, 3], grow: 1, coins: 40 },
+    power: { text: 'Grab {n} power-ups', n: [1, 1, 2, 2, 3, 3], grow: 1, coins: 40 },
     clean: { text: 'No coral or manta hits', coins: 40 },
     nohit: { text: 'Lose no hull', coins: 60 },
-    quick: { text: 'Finish within {n} minutes', n: [4, 5, 6, 6, 7], grow: 0, coins: 60 },
+    arches: { text: 'Fly through {n} arches', n: [2, 3, 2, 2, 2, 2], grow: 1, coins: 50 },
+    towers: { text: 'Bring down {n} drill towers', n: [1, 2, 2, 2, 2, 3], grow: 0, coins: 50 },
+    quick: { text: 'Finish within {n} minutes', n: [4, 5, 5, 6, 6, 7], grow: 0, coins: 60 },
   },
 
-  // ---- The five levels (not sliders) --------------------------------------------------------
-  // size: half the mission area's side, m. layout: open, reef, plain, canyon (two rock walls,
-  // canyon = half the gap) or vents (black-smoker chimneys). robots: how many patrol at the start
+  // ---- The six levels (not sliders) ---------------------------------------------------------
+  // size: half the mission area's side, m. layout: open, reef, mounds (tall coral mounds), plain,
+  // canyon (two rock walls, canyon = half the gap) or vents (black-smoker chimneys).
+  // Life and structure: fish (schools), fishCol (their colours), jellies, arches (rock gates to fly
+  // through), towers (Hollowmark drill towers), mounds (coral mounds, layout mounds). robots: how many patrol at the start
   // (+1 each per finished survey); reinforce: the kinds Hollowmark sends in from the edge; cap: most
   // robots at once. threat: how hard its robots start. boss: a key of bosses, or null.
   levels: [
     { name: 'Shelf Edge', depth: 200, size: 55, layout: 'open', threat: 0.9, boss: null, intro: 'Open shelf · learn to fly',
-      challenges: ['kills', 'clean', 'quick'], battery: 240, vents: 3, nodules: 1, wrecks: 0, coral: 5, mantas: 2, rocks: 24, boulders: 4,
+      fish: 6, fishCol: [0xb8c8d8, 0xd8c090], jellies: 0, arches: 2, towers: 1,
+      challenges: ['kills', 'arches', 'quick'], battery: 240, vents: 3, nodules: 1, wrecks: 0, coral: 5, mantas: 2, rocks: 24, boulders: 4,
       current: 0, robots: { drone: 3, mine: 2, crawler: 0, sentinel: 0 }, reinforce: ['drone', 'mine'], cap: 7,
       crates: 2, batteries: 1, patches: 0, crawlerHp: 2, species: 1, water: ['#2f7fae', '#0d3a63'], light: 1.0, rays: true, floor: '#b8a47f' },
+    { name: 'Lophelia Reef', depth: 320, size: 64, layout: 'mounds', mounds: 16, threat: 0.95, boss: null, intro: 'A living reef: coral mounds, arches, fish',
+      fish: 14, fishCol: [0xffa24a, 0xffd23a, 0x9fd8ff, 0xff7aa8], jellies: 3, arches: 5, towers: 2,
+      challenges: ['arches', 'towers', 'clean'], battery: 260, vents: 2, nodules: 1, wrecks: 1, coral: 14, mantas: 3, rocks: 10, boulders: 2,
+      current: 0.4, robots: { drone: 4, mine: 3, crawler: 1, sentinel: 0 }, reinforce: ['drone', 'drone', 'mine'], cap: 9,
+      crates: 3, batteries: 1, patches: 1, crawlerHp: 2, species: 1, water: ['#2a86b0', '#0c3d66'], light: 0.95, rays: true, floor: '#d2bd96' },
     { name: 'Coral Garden', depth: 450, size: 62, layout: 'reef', threat: 1.0, boss: 'queen', intro: 'Coral everywhere · keep beacons off it',
+      fish: 8, fishCol: [0xff9a6a, 0xc8d8e8], jellies: 2, arches: 2, towers: 2,
       challenges: ['clean', 'chain', 'nohit'], battery: 260, vents: 2, nodules: 2, wrecks: 1, coral: 24, mantas: 4, rocks: 16, boulders: 6,
       current: 0, robots: { drone: 4, mine: 3, crawler: 1, sentinel: 0 }, reinforce: ['drone', 'drone', 'mine'], cap: 9,
       crates: 3, batteries: 1, patches: 1, crawlerHp: 2, species: 1, water: ['#2a6f9e', '#0b3159'], light: 0.9, rays: true, floor: '#c2ab84' },
     { name: 'Nodule Plain', depth: 1000, size: 72, layout: 'plain', threat: 1.15, boss: 'harvester', intro: 'A current drifts your beacons',
+      fish: 4, fishCol: [0x9fb8c8], jellies: 4, arches: 1, towers: 2,
       challenges: ['power', 'kills', 'quick'], battery: 280, vents: 2, nodules: 4, wrecks: 1, coral: 8, mantas: 2, rocks: 14, boulders: 5,
       current: 2.2, robots: { drone: 4, mine: 3, crawler: 3, sentinel: 0 }, reinforce: ['crawler', 'drone', 'mine'], cap: 11,
       crates: 3, batteries: 2, patches: 1, crawlerHp: 3, species: 1, water: ['#164f7e', '#06203e'], light: 0.7, rays: false, floor: '#7f7669' },
     { name: 'Wreck Canyon', depth: 1800, size: 78, layout: 'canyon', canyon: 15, threat: 1.3, boss: null, intro: 'A canyon of rock walls · fly in it or over it',
-      challenges: ['nohit', 'kills', 'chain'], battery: 300, vents: 2, nodules: 2, wrecks: 2, coral: 8, mantas: 1, rocks: 12, boulders: 3,
+      fish: 4, fishCol: [0x8fa8c0, 0xc0a0ff], jellies: 5, arches: 2, towers: 2,
+      challenges: ['nohit', 'towers', 'chain'], battery: 300, vents: 2, nodules: 2, wrecks: 2, coral: 8, mantas: 1, rocks: 12, boulders: 3,
       current: 0.8, robots: { drone: 5, mine: 4, crawler: 2, sentinel: 4 }, reinforce: ['drone', 'sentinel', 'mine'], cap: 13,
       crates: 3, batteries: 2, patches: 2, crawlerHp: 3, species: 1, water: ['#103c66', '#041628'], light: 0.55, rays: false, floor: '#5f5a58' },
     { name: 'Hadal Vents', depth: 3000, size: 84, layout: 'vents', chimneys: 18, threat: 1.45, boss: 'rig', intro: 'Black-smoker chimneys in the dark',
+      fish: 3, fishCol: [0x7fffe0, 0xd07fff], jellies: 7, arches: 1, towers: 3,
       challenges: ['kills', 'power', 'nohit'], battery: 320, vents: 5, nodules: 2, wrecks: 1, coral: 10, mantas: 2, rocks: 10, boulders: 2,
       current: 1.6, robots: { drone: 6, mine: 4, crawler: 3, sentinel: 3 }, reinforce: ['drone', 'drone', 'mine', 'crawler', 'sentinel'], cap: 15,
       crates: 4, batteries: 2, patches: 2, crawlerHp: 4, species: 2, water: ['#0a2a4c', '#010811'], light: 0.45, rays: false, floor: '#4b4752' },
